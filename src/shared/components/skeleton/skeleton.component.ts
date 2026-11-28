@@ -20,7 +20,7 @@ import { Component } from '@angular/core';
       :host {
         background-image: linear-gradient(90deg, transparent 40%, rgb(255 255 255 / 85%) 50%, transparent 60%);
         background-size: 300% 100%;
-        animation: wave 1.6s ease-in-out infinite;
+        animation: wave 1s ease-in-out infinite;
       }
     }
 

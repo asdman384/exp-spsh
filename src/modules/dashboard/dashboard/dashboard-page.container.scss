@@ -52,12 +52,50 @@
 .expense-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  align-items: flex-start;
+  gap: 8px 24px;
   padding: 0 16px 16px;
+  font-variant-numeric: tabular-nums;
 
-  span {
-    min-width: 0;
+  dl {
+    flex: none;
+    display: grid;
+    grid-template-columns: 90px;
+    gap: 2px;
+    margin: 0;
+    font-size: 0.875em;
+    color: #555;
+  }
+
+  dt {
     overflow-wrap: anywhere;
+    font-size: var(--mat-table-row-item-label-text-size, 14px);
+  }
+
+  dd {
+    margin: 0;
+    line-height: 1.2;
+    block-size: 1.2em;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+
+    &:not(.spending-amount) {
+      width: 50px;
+    }
+  }
+
+  .spending-amount {
+    font-size: 20px;
+    line-height: 1;
+    block-size: 1em;
+    font-weight: 600;
+    color: #222;
+  }
+
+  exp-skeleton {
+    display: block;
+    block-size: 100%;
   }
 }
 

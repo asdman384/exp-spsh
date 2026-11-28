@@ -70,6 +70,6 @@ export class DashboardPage {
       'Matching expense rows in Google Sheets',
     ).toHaveLength(expectedCount);
     await expect(this.page.getByRole('progressbar')).toHaveCount(0);
-    await expect(this.page.getByRole('status').filter({ hasText: 'Today:' })).toBeVisible();
+    await expect(this.page.getByRole('status').getByText('Today', { exact: true })).toBeVisible();
   }
 }

@@ -115,11 +115,28 @@
   </div>
 </form>
 
-<div class="expense-summary" role="status" aria-live="polite">
+@let loadingTotals = totalsLoading();
+<div class="expense-summary" role="status" aria-live="polite" [attr.aria-busy]="loadingTotals">
   @if (summary().totals; as totals) {
-    <span>{{ totals.dailyLabel }}: {{ totals.daily }}</span>
-    <span>&ngsp;· {{ totals.monthLabel }}: {{ totals.monthly }}</span>
-    <span>&ngsp;· Debt: {{ totals.debt }}</span>
+    @for (
+      total of [
+        { label: totals.dailyLabel, amount: totals.daily, spending: true },
+        { label: totals.monthLabel, amount: totals.monthly, spending: true },
+        { label: 'Debt', amount: totals.debt, spending: false },
+      ];
+      track $index
+    ) {
+      <dl>
+        <dt>{{ total.label }}</dt>
+        <dd [class.spending-amount]="total.spending" [attr.title]="loadingTotals ? null : total.amount">
+          @if (loadingTotals) {
+            <exp-skeleton aria-hidden="true" />
+          } @else {
+            {{ total.amount }}
+          }
+        </dd>
+      </dl>
+    }
   } @else {
     <span>{{ summary().placeholder }}</span>
   }

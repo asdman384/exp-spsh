@@ -14,7 +14,7 @@ import { Store } from '@ngrx/store';
 import { AppActions, currentSheetSelector } from 'src/@state';
 import { TIME_FORMAT } from 'src/constants';
 import { ExpenseTableRow, Sheet } from 'src/shared/models';
-import { ExpensesTableComponent } from 'src/shared/components';
+import { ExpensesTableComponent, SkeletonComponent } from 'src/shared/components';
 import { VoiceRecordButtonComponent } from 'src/shared/components/voice-record-button/voice-record-button.component';
 import { DashboardPageViewModel } from './dashboard-page.view-model';
 import { ReceiptPhotoButtonComponent } from 'src/shared/components/receipt-photo-button/receipt-photo-button.component';
@@ -39,6 +39,7 @@ import { parseAmount } from './parse-amount';
     MatNativeDateModule,
     MatSelectModule,
     ExpensesTableComponent,
+    SkeletonComponent,
     VoiceRecordButtonComponent,
     ReceiptPhotoButtonComponent,
   ],
@@ -73,6 +74,7 @@ export class DashboardPageContainer {
   protected readonly categories$ = this.viewModel.categories$;
   protected readonly expenses = this.viewModel.expenses;
   protected readonly summary = this.viewModel.summary;
+  protected readonly totalsLoading = this.viewModel.totalsLoading;
   protected readonly expenseModel = this.viewModel.expenseModel;
   protected readonly timeFormat = TIME_FORMAT;
   protected readonly minDate = new Date(new Date().getFullYear(), 0, 1);

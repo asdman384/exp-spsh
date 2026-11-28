@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Store } from '@ngrx/store';
-import { EMPTY, Subject, catchError, exhaustMap, filter, map, switchMap, tap } from 'rxjs';
+import { EMPTY, Subject, catchError, exhaustMap, filter, finalize, map, switchMap, tap } from 'rxjs';
 
 import { AppActions } from 'src/@state';
 import { FAILURE_MESSAGES, reportFailure } from 'src/@state/report-failure';
@@ -31,6 +31,8 @@ export class ExpensesService {
 
   private readonly state = signal<Array<Expense>>([]);
   readonly expenses = this.state.asReadonly();
+  private readonly loading = signal(false);
+  readonly isLoading = this.loading.asReadonly();
 
   private readonly load$ = new Subject<ExpensesFilter>();
   private readonly delete$ = new Subject<{ sheet: Sheet; expense: Expense }>();
@@ -46,6 +48,7 @@ export class ExpensesService {
           ),
         ),
         exhaustMap(request => {
+          this.loading.set(true);
           this.store.dispatch(AppActions.loading({ loading: true }));
           return this.spreadsheet.loadExpenses(request).pipe(
             tap(expenses => {
@@ -53,6 +56,7 @@ export class ExpensesService {
               this.store.dispatch(AppActions.loading({ loading: false }));
             }),
             catchError(reportFailure('loadExpenses$', this.store)),
+            finalize(() => this.loading.set(false)),
           );
         }),
       )

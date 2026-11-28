@@ -1,5 +1,9 @@
 # Knowledge Bundle Update Log
 
+## 2026-11-28 - Dashboard totals
+
+- Styled the daily, monthly, and debt totals to match Statistics. Each amount and its loading skeleton share a 90 px slot.
+
 ## 2026-11-27 - Month summary category selection
 
 - Removed the keyboard button for entering category selection. A long press on a category still shows the checkboxes.

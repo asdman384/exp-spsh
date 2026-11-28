@@ -12,6 +12,9 @@ sources:
   - id: page
     resource: ../../src/modules/dashboard/dashboard/dashboard-page.view-model.ts
     title: DashboardPageViewModel.expenses
+  - id: summary
+    resource: ../../src/modules/dashboard/dashboard/dashboard-page.container.html
+    title: Dashboard totals
   - id: statsdata
     resource: ../../src/modules/dashboard/statistics/statistics-data.service.ts
     title: Independent Statistics reads
@@ -56,9 +59,11 @@ zero. An overflowing sum displays `Unavailable`. The day label is `Today` for to
 otherwise; the month label is the full English month name. Without a selected person, the
 summary displays `Select a person to view totals`.[^page]
 
-The summary uses the current loaded rows without request identity or load-status tracking.
-An empty list displays zero. Existing service retention, outbox refresh, and deletion behavior
-also apply to totals. No additional request or expense store is used.
+Each total has a 90 px column with its label above the amount. Daily and monthly amounts use
+a 20 px semibold font in a 20 px row. Debt uses smaller gray text. During an expense read,
+a skeleton fills each amount's slot. The labels and the table stay in place when the amounts
+appear. An empty list displays zero. Offline, the summary uses the available saved and queued
+rows until a read starts.[^page][^summary][^expenses]
 
 # The pipeline
 
@@ -98,6 +103,7 @@ amount cells become `''`/`0`; a date string that is not `Date(…)` throws and f
   [delete](delete-expense.md).
 
 [^page]: DashboardPageViewModel.expenses
+[^summary]: Dashboard totals below the expense form
 [^stats]: StatisticsContainer.formChanged
 [^expenses]: ExpensesService.load
 [^svc]: SpreadsheetService.loadExpenses

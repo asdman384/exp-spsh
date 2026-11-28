@@ -56,6 +56,7 @@ export class DashboardPageViewModel {
   readonly sheets$ = this.store.select(sheetsSelector);
   readonly categories$ = this.store.select(categoriesSelector);
   private readonly expensesService = inject(ExpensesService);
+  readonly totalsLoading = this.expensesService.isLoading;
   private readonly outbox = inject(OutboxService);
   private readonly spreadsheetId = this.store.selectSignal(spreadsheetIdSelector);
   private readonly queuedRecords = computed(() => {

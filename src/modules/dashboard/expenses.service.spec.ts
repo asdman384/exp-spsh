@@ -133,12 +133,19 @@ describe('ExpensesService', () => {
 
     it('should_wait_until_online_and_then_load', () => {
       online$.next(false);
+      const response = new Subject<Expense[]>();
+      spreadsheet.loadExpenses.mockReturnValue(response);
 
       service.load({ sheetId: 1 });
       expect(spreadsheet.loadExpenses).not.toHaveBeenCalled();
+      expect(service.isLoading()).toBe(false);
 
       online$.next(true);
       expect(spreadsheet.loadExpenses).toHaveBeenCalledTimes(1);
+      expect(service.isLoading()).toBe(true);
+      response.next([]);
+      response.complete();
+      expect(service.isLoading()).toBe(false);
     });
 
     it('should_report_loadExpenses_failure_and_keep_the_previous_list', () => {
@@ -149,6 +156,7 @@ describe('ExpensesService', () => {
       service.load({ sheetId: 1 });
 
       expect(service.expenses()).toEqual([makeExpense('a')]);
+      expect(service.isLoading()).toBe(false);
       expect(dispatch).toHaveBeenCalledWith(
         AppActions.operationFailed({ source: 'loadExpenses$', message: FAILURE_MESSAGES.loadExpenses$ }),
       );

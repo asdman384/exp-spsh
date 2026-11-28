@@ -25,6 +25,7 @@ class FakeVoiceRecorderService {
 
 class FakeExpensesService {
   readonly expenses = signal<Expense[]>([]);
+  readonly isLoading = signal(false);
   readonly load = vi.fn();
   readonly add = vi.fn();
   readonly delete = vi.fn();
@@ -168,15 +169,27 @@ describe('DashboardPageContainer', () => {
     };
     const date = new Date(2024, 10, 4, 12);
     page.expenseModel.update(value => ({ ...value, date, sheet: { id: 1, title: 'A' } }));
+    expensesService.isLoading.set(true);
+    fixture.detectChanges();
+    const labels = () => Array.from(summary.querySelectorAll('dt'), label => label.textContent.trim());
+    const amounts = () => Array.from(summary.querySelectorAll('dd'), amount => amount.textContent.trim());
+    expect(labels()).toEqual(['Daily', 'November', 'Debt']);
+    expect(amounts()).toEqual(['', '', '']);
+    expect(summary.querySelectorAll('dd > exp-skeleton')).toHaveLength(3);
+    expect(summary.getAttribute('aria-busy')).toBe('true');
     expensesService.expenses.set([
       { amount: 1234.5, date },
       { amount: 24, date, isInDebt: true },
     ]);
+    expensesService.isLoading.set(false);
     fixture.detectChanges();
-    expect(summary.textContent?.replace(/\s+/g, ' ').trim()).toBe('Daily: 1258.50 · November: 1258.50 · Debt: 24');
+    expect(labels()).toEqual(['Daily', 'November', 'Debt']);
+    expect(amounts()).toEqual(['1258.50', '1258.50', '24']);
+    expect(summary.querySelector('exp-skeleton')).toBeNull();
+    expect(summary.getAttribute('aria-busy')).toBe('false');
     expensesService.expenses.set([]);
     fixture.detectChanges();
-    expect(summary.textContent?.replace(/\s+/g, ' ').trim()).toBe('Daily: 0.00 · November: 0.00 · Debt: 0');
+    expect(amounts()).toEqual(['0.00', '0.00', '0']);
   });
 
   it('wraps totals inside 320 CSS pixels with text enlarged to 200 percent', () => {
@@ -200,12 +213,17 @@ describe('DashboardPageContainer', () => {
     summary.style.fontSize = '32px';
     fixture.detectChanges();
     expect(summary.scrollWidth).toBeLessThanOrEqual(summary.clientWidth);
-    const groups = summary.querySelectorAll('span');
+    const groups = summary.querySelectorAll('dl');
     expect(groups).toHaveLength(3);
     expect(groups[2].getBoundingClientRect().top).toBeGreaterThan(groups[0].getBoundingClientRect().top);
     for (const group of groups) {
+      expect(group.getBoundingClientRect().width).toBe(90);
       expect(group.getBoundingClientRect().right).toBeLessThanOrEqual(summary.getBoundingClientRect().right);
     }
+    const amounts = Array.from(summary.querySelectorAll('dd'), amount => amount.getBoundingClientRect().toJSON());
+    expensesService.isLoading.set(true);
+    fixture.detectChanges();
+    expect(Array.from(summary.querySelectorAll('exp-skeleton'), skeleton => skeleton.getBoundingClientRect().toJSON())).toEqual(amounts);
   });
 
   it('queues a submitted expense and resets fields while retaining the date and sheet', () => {
