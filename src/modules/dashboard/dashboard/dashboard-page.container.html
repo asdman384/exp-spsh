@@ -120,8 +120,8 @@
   @if (summary().totals; as totals) {
     @for (
       total of [
-        { label: totals.dailyLabel, amount: totals.daily, spending: true },
         { label: totals.monthLabel, amount: totals.monthly, spending: true },
+        { label: totals.dailyLabel, amount: totals.daily, spending: true },
         { label: 'Debt', amount: totals.debt, spending: false },
       ];
       track $index
