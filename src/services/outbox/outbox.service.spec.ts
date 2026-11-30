@@ -93,6 +93,7 @@ interface Harness {
   storage: OutboxStorage;
   /** Drain passes that got past the preconditions and ran to completion. */
   completedPasses: () => number;
+  confirmed: Array<OutboxRecord>;
   sent: Array<OutboxRecord>;
   online$: BehaviorSubject<boolean>;
   user$: BehaviorSubject<{ name: string } | undefined>;
@@ -135,6 +136,8 @@ function setup(options: { storage?: OutboxStorage; spreadsheetId?: string } = {}
 
   const service = TestBed.inject(OutboxService);
   const completedPasses = countCompletedPasses(service);
+  const confirmed: Array<OutboxRecord> = [];
+  service.confirmed$.subscribe(record => confirmed.push(record));
   const sent: Array<OutboxRecord> = [];
   service.sent$.subscribe(record => sent.push(record));
 
@@ -143,6 +146,7 @@ function setup(options: { storage?: OutboxStorage; spreadsheetId?: string } = {}
     dispatch,
     storage,
     completedPasses,
+    confirmed,
     sent,
     online$,
     user$,
@@ -623,6 +627,67 @@ describe('OutboxService', () => {
   });
 
   describe('announcements and sent$', () => {
+    it('confirms each record in drain order and emits only the last one at the end of the pass', async () => {
+      const storage = new InMemoryOutboxStorage();
+      const first = makeRecord({ localId: 'a', enqueuedAt: 1 });
+      const second = makeRecord({ localId: 'b', enqueuedAt: 2 });
+      await seed(storage, first, second);
+      const h = setup({ storage });
+      const secondWrite = new Subject<unknown>();
+      h.addExpense.mockReturnValueOnce(of({})).mockReturnValueOnce(secondWrite);
+      h.service.init();
+      await waitFor(() => secondWrite.observed);
+
+      expect(h.confirmed).toEqual([first]);
+      expect(h.sent).toEqual([]);
+      expect(h.service.records()).toEqual([second]);
+
+      secondWrite.next({});
+      await waitFor(() => h.completedPasses() === 1);
+      expect(h.confirmed).toEqual([first, second]);
+      expect(h.sent).toEqual([second]);
+      expect(h.service.records()).toEqual([]);
+    });
+
+    it('confirms before cleanup and never makes the record visible while cleanup is retried', async () => {
+      const storage = new InMemoryOutboxStorage();
+      const record = makeRecord();
+      await seed(storage, record);
+      const removal = new Subject<void>();
+      const retry = new Subject<void>();
+      const remove = vi.spyOn(storage, 'remove');
+      remove
+        .mockReturnValueOnce(removal)
+        .mockReturnValueOnce(throwError(() => new Error('cleanup failed')))
+        .mockReturnValueOnce(retry);
+      const h = setup({ storage });
+      h.addExpense.mockReturnValue(of({}));
+      h.service.init();
+      await waitFor(() => removal.observed);
+
+      expect(h.confirmed).toEqual([record]);
+      expect(h.service.records()).toEqual([]);
+      expect(await readAll(storage)).toEqual([record]);
+      expect(h.sent).toEqual([]);
+
+      removal.error(new Error('initial cleanup failed'));
+      await waitFor(() => h.completedPasses() === 1);
+      expect(h.sent).toEqual([record]);
+      expect(h.service.records()).toEqual([]);
+
+      h.service.sync();
+      await waitFor(() => retry.observed);
+      expect(h.service.records()).toEqual([]);
+      await new Promise<void>(resolve => storage.remove(record.localId).subscribe(() => resolve()));
+      retry.next();
+      await waitFor(() => h.completedPasses() === 2);
+      expect(await readAll(storage)).toEqual([]);
+      expect(h.service.records()).toEqual([]);
+      expect(h.addExpense).toHaveBeenCalledTimes(1);
+      expect(h.confirmed).toEqual([record]);
+      expect(h.sent).toEqual([record]);
+    });
+
     it('should_announce_allSent_and_emit_sent_when_everything_was_sent', async () => {
       const storage = new InMemoryOutboxStorage();
       const record = makeRecord({ localId: 'only' });
@@ -640,12 +705,21 @@ describe('OutboxService', () => {
       const storage = new InMemoryOutboxStorage();
       await seed(storage, makeRecord({ localId: 'a', enqueuedAt: 1 }), makeRecord({ localId: 'b', enqueuedAt: 2 }));
       const h = setup({ storage });
-      h.addExpense.mockReturnValueOnce(of({})).mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+      h.addExpense.mockReturnValueOnce(of({})).mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
 
       await init(h);
 
       expect(h.announce).not.toHaveBeenCalledWith(OUTBOX_MESSAGES.allSent, expect.anything());
       expect(h.sent.map(r => r.localId)).toEqual(['a']);
+      expect(h.confirmed.map(r => r.localId)).toEqual(['a']);
+      expect(h.service.records()).toEqual([expect.objectContaining({ localId: 'b', status: 'pending', attempts: 1 })]);
+
+      h.addExpense.mockReturnValueOnce(of({}));
+      h.service.sync();
+      await waitFor(() => h.completedPasses() === 2);
+      expect(h.confirmed.map(r => r.localId)).toEqual(['a', 'b']);
+      expect(h.sent.map(r => r.localId)).toEqual(['a', 'b']);
+      expect(h.service.records()).toEqual([]);
     });
 
     it('should_neither_announce_nor_emit_when_nothing_was_sent', async () => {

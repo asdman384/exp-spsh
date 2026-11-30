@@ -1,19 +1,17 @@
 import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { Store } from '@ngrx/store';
+import { Store, createSelector } from '@ngrx/store';
 import {
   EMPTY,
   catchError,
   debounceTime,
   filter,
   finalize,
-  first,
   fromEvent,
   retry,
   skip,
   switchMap,
-  tap,
   throwError,
   timer,
   withLatestFrom,
@@ -47,6 +45,11 @@ interface ExpenseFormModel {
   comment: string;
   isInDebt: boolean;
 }
+
+export const dashboardSelectionSelector = createSelector(spreadsheetIdSelector, currentSheetSelector, (spreadsheetId, sheet) => ({
+  spreadsheetId,
+  sheet,
+}));
 
 @Injectable()
 export class DashboardPageViewModel {
@@ -109,17 +112,12 @@ export class DashboardPageViewModel {
       expenses.forEach(expense => this.expensesService.add(sheetId, expense));
     });
     this.store
-      .select(currentSheetSelector)
-      .pipe(
-        first(),
-        tap(sheet => {
-          this.expenseModel.update(model => ({ ...model, sheet: sheet ?? null }));
-          if (sheet) {
-            this.expensesService.load({ sheetId: sheet.id, to: this.expenseModel().date });
-          }
-        }),
-      )
-      .subscribe();
+      .select(dashboardSelectionSelector)
+      .pipe(takeUntilDestroyed())
+      .subscribe(({ spreadsheetId, sheet }) => {
+        this.expenseModel.update(model => ({ ...model, sheet: spreadsheetId ? (sheet ?? null) : null }));
+        this.loadSelectedExpenses();
+      });
 
     fromEvent(this.document, 'visibilitychange')
       .pipe(
@@ -150,7 +148,7 @@ export class DashboardPageViewModel {
   changeSheet(sheet: Sheet): void {
     log('DashboardPageContainer::onSheetChange', sheet);
     this.expenseModel.update(model => ({ ...model, sheet }));
-    this.expensesService.load({ sheetId: sheet.id, to: this.expenseModel().date });
+    this.loadSelectedExpenses();
   }
 
   changeDate(date: Date): void {
@@ -162,8 +160,16 @@ export class DashboardPageViewModel {
 
   private updateDate(date: Date): void {
     this.expenseModel.update(model => ({ ...model, date }));
-    const sheet = this.expenseModel().sheet;
-    if (sheet) this.expensesService.load({ sheetId: sheet.id, to: date });
+    this.loadSelectedExpenses();
+  }
+
+  private loadSelectedExpenses(): void {
+    const { sheet, date } = this.expenseModel();
+    if (sheet && this.spreadsheetId()) {
+      this.expensesService.load({ sheetId: sheet.id, to: date });
+    } else {
+      this.expensesService.clearSelection();
+    }
   }
 
   loadCategories(): void {

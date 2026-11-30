@@ -37,7 +37,7 @@ The list is the service's `expenses` signal; it is not in the NgRx store.[^expen
 | dashboard date change | month start through the selected day, inclusive |
 | visible-resume debounce replaces a date on a different day | month start through today, inclusive |
 | dashboard person change | month start through the selected day, inclusive |
-| `OutboxService.sent$` (only on `/dashboard`) | month start through the last sent record's date |
+| `OutboxService.sent$` (only on `/dashboard`) | the active selection's current range |
 
 `load` uses `to` as the selected date, and defaults to today when `to` is absent.
 A lone `from` does not set the selected date.
@@ -65,22 +65,22 @@ a skeleton fills each amount's slot. The labels and the table stay in place when
 appear. An empty list displays zero. Offline, the summary uses the available saved and queued
 rows until a read starts.[^page][^summary][^expenses]
 
-# The pipeline
+# Read lifecycle
 
-```
-load(filter) --switchMap--> online$.filter(true) --exhaustMap--> loading(true); svc.loadExpenses
-             --> expenses.set(rows); loading(false)
-```
+Each load replaces the previous read intent. A change to the workbook, person, or date range
+clears the saved list immediately. A load for the same selection keeps the displayed rows
+while it reads. With no person or workbook, the Dashboard clears the selection and cancels
+the read. The root service also clears the selection when the workbook changes while the
+Dashboard is unmounted.[^expenses]
 
-An offline call waits and fires when connectivity returns; a newer call replaces the
-waiting one. The downstream `exhaustMap` does not cancel an active request and drops new
-load emissions while that request is running.[^expenses] The inner `online$` stream never completes, so **the latest
-`load` re-runs on every later offline → online transition**. The signal is replaced
-wholesale. `ExpensesService` is a root singleton, so the list survives navigation between
-the dashboard and statistics pages.
+An offline load waits for connectivity. The active selection reloads on later reconnects.
+An outbox confirmation for that selection cancels any current read and prepends the expense
+to the saved list. The service still listens for reconnects and reloads once after each pass
+with a successful write while the Dashboard is active.[^expenses]
 
-On failure, `reportFailure('loadExpenses$')` shows "Couldn't load your expenses. Check your
-connection and try again." and the table keeps its previous rows.
+A successful current read replaces the entire saved list in sheet order. On failure of a
+current read, the service clears the saved list and reports "Couldn't load your expenses.
+Check your connection and try again." Queued rows stay visible under the usual filters.
 
 # The request
 

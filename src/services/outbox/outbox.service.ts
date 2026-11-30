@@ -19,8 +19,8 @@ import { OutboxRecordPatch, OutboxStorage } from './outbox-storage';
 
 /**
  * The write outbox (`docs/specs/write-outbox.md`): every new expense is persisted in IndexedDB
- * first and sent to the spreadsheet by a serial drain pass. `records` mirrors IndexedDB, ordered
- * by `(enqueuedAt, localId)`.
+ * first and sent to the spreadsheet by a serial drain pass. `records` shows unconfirmed writes
+ * in IndexedDB, ordered by `(enqueuedAt, localId)`.
  */
 @Injectable({ providedIn: 'root' })
 export class OutboxService {
@@ -38,6 +38,10 @@ export class OutboxService {
   readonly pendingCount = computed(() => this.state().filter(record => record.status === 'pending').length);
   readonly failedCount = computed(() => this.state().filter(record => record.status === 'failed').length);
 
+  private readonly confirmed = new Subject<OutboxRecord>();
+  /** Each record the spreadsheet confirms, before local cleanup. */
+  readonly confirmed$: Observable<OutboxRecord> = this.confirmed.asObservable();
+
   private readonly sent = new Subject<OutboxRecord>();
   /** The last record a drain pass sent, once per pass that sent anything. */
   readonly sent$: Observable<OutboxRecord> = this.sent.asObservable();
@@ -53,8 +57,7 @@ export class OutboxService {
   private running = false;
   private rerunRequested = false;
 
-  // An id whose send succeeded this session is never sent again, even if its
-  // `remove` failed.
+  // Keep confirmed records out of the visible queue and prevent a resend if local removal fails.
   private readonly sessionSent = new Set<string>();
 
   // D3's auth-toast edge trigger: true while the most recent stop was an auth stop with no
@@ -101,7 +104,7 @@ export class OutboxService {
     }
     this.storage.getAll().subscribe({
       next: records => {
-        this.state.set(sortRecords(records));
+        this.publishRecords(records);
         this.hydrationDone = true;
         this.scheduleRun(); // T1
       },
@@ -138,7 +141,7 @@ export class OutboxService {
       .pipe(
         concatMap(() => this.storage.getAll()),
         tap(records => {
-          this.state.set(sortRecords(records));
+          this.publishRecords(records);
           this.scheduleRun();
         }),
         catchError((e: unknown) => {
@@ -155,7 +158,7 @@ export class OutboxService {
       .remove(localId)
       .pipe(
         concatMap(() => this.storage.getAll()),
-        tap(records => this.state.set(sortRecords(records))),
+        tap(records => this.publishRecords(records)),
         catchError((e: unknown) => {
           log(e);
           return EMPTY;
@@ -219,7 +222,7 @@ export class OutboxService {
 
   private async runPass(): Promise<void> {
     const initial = await firstValueFrom(this.storage.getAll());
-    this.state.set(sortRecords(initial));
+    this.publishRecords(initial);
 
     let sent = 0;
     let newlyFailed = 0;
@@ -281,12 +284,13 @@ export class OutboxService {
 
       if (outcome === 'success') {
         this.sessionSent.add(next.localId);
+        this.state.update(records => records.filter(record => record.localId !== next.localId));
+        this.confirmed.next(next);
         try {
           await firstValueFrom(this.storage.remove(next.localId));
         } catch (e) {
           log(e);
         }
-        this.state.update(records => records.filter(record => record.localId !== next.localId));
         this.authStopActive = false;
         sent++;
         lastSent = next;
@@ -333,7 +337,7 @@ export class OutboxService {
     } catch (e) {
       log(e);
     }
-    this.state.set(sortRecords(finalRecords));
+    this.publishRecords(finalRecords);
 
     const remainingPending = finalRecords.filter(record => record.status === 'pending').length;
     log('OutboxService: drain pass completed', { sent, newlyFailed, remainingPending });
@@ -346,6 +350,10 @@ export class OutboxService {
     if (lastSent) {
       this.sent.next(lastSent);
     }
+  }
+
+  private publishRecords(records: ReadonlyArray<OutboxRecord>): void {
+    this.state.set(sortRecords(records.filter(record => !this.sessionSent.has(record.localId))));
   }
 
   private patch(localId: string, changes: OutboxRecordPatch): void {

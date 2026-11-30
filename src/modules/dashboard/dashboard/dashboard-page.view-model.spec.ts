@@ -1,14 +1,16 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { Store } from '@ngrx/store';
-import { of } from 'rxjs';
+import { BehaviorSubject, Subject, of } from 'rxjs';
 
-import { currentSheetSelector } from 'src/@state';
-import { ExpenseRecognitionService, VoiceRecorderService } from 'src/services';
+import { AppActions, spreadsheetIdSelector } from 'src/@state';
+import { FAILURE_MESSAGES } from 'src/@state/report-failure';
+import { ExpenseRecognitionService, NetworkStatusService, SpreadsheetService, VoiceRecorderService } from 'src/services';
 import { OutboxService } from 'src/services/outbox/outbox.service';
-import { Expense, OutboxRecord } from 'src/shared/models';
+import { Expense, OutboxRecord, Sheet } from 'src/shared/models';
 import { ExpensesService } from '../expenses.service';
-import { DashboardPageViewModel } from './dashboard-page.view-model';
+import { DashboardPageViewModel, dashboardSelectionSelector } from './dashboard-page.view-model';
 
 describe('DashboardPageViewModel expense dates', () => {
   it('filters by local calendar day and reacts to date and service changes', () => {
@@ -27,12 +29,12 @@ describe('DashboardPageViewModel expense dates', () => {
         {
           provide: Store,
           useValue: {
-            select: (selector: unknown) => of(selector === currentSheetSelector ? undefined : []),
+            select: (selector: unknown) => of(selector === dashboardSelectionSelector ? { spreadsheetId: 'book', sheet: undefined } : []),
             selectSignal: () => signal('book'),
             dispatch: vi.fn(),
           },
         },
-        { provide: ExpensesService, useValue: { expenses } },
+        { provide: ExpensesService, useValue: { expenses, clearSelection: vi.fn() } },
         { provide: VoiceRecorderService, useValue: { latest: signal(null) } },
         { provide: ExpenseRecognitionService, useValue: {} },
       ],
@@ -73,12 +75,13 @@ describe('Dashboard running totals', () => {
         {
           provide: Store,
           useValue: {
-            select: (selector: unknown) => of(selector === currentSheetSelector ? { id: 1, title: 'A' } : []),
+            select: (selector: unknown) =>
+              of(selector === dashboardSelectionSelector ? { spreadsheetId: 'book', sheet: { id: 1, title: 'A' } } : []),
             selectSignal: () => signal('book'),
             dispatch: vi.fn(),
           },
         },
-        { provide: ExpensesService, useValue: { expenses: rows, load, add } },
+        { provide: ExpensesService, useValue: { expenses: rows, load, add, clearSelection: vi.fn() } },
         { provide: VoiceRecorderService, useValue: { latest: recording } },
         { provide: ExpenseRecognitionService, useValue: { recognize } },
       ],
@@ -303,12 +306,13 @@ describe('Dashboard queued expenses', () => {
           provide: Store,
           useValue: {
             selectSignal: () => spreadsheet,
-            select: (selector: unknown) => of(selector === currentSheetSelector ? { id: 1, title: 'A' } : []),
+            select: (selector: unknown) =>
+              of(selector === dashboardSelectionSelector ? { spreadsheetId: 'book', sheet: { id: 1, title: 'A' } } : []),
             dispatch: vi.fn(),
           },
         },
         { provide: OutboxService, useValue: { records, discard } },
-        { provide: ExpensesService, useValue: { expenses: saved, load: vi.fn(), add, delete: remoteDelete } },
+        { provide: ExpensesService, useValue: { expenses: saved, load: vi.fn(), add, delete: remoteDelete, clearSelection: vi.fn() } },
         { provide: VoiceRecorderService, useValue: { latest: recording } },
         { provide: ExpenseRecognitionService, useValue: { recognize: () => of([{ date: day, amount: 7 }]) } },
       ],
@@ -401,5 +405,195 @@ describe('Dashboard queued expenses', () => {
     expect(model.expenses()).toEqual([expense]);
     expect(model.expenses()[0]).not.toHaveProperty('enqueuedAt');
     expect(model.summary().totals).toMatchObject({ daily: '10.00', monthly: '10.00', debt: '10' });
+  });
+});
+
+describe('Dashboard outbox confirmations', () => {
+  const day = new Date(2026, 10, 5, 12);
+  const person = { id: 1, title: 'A' };
+  let model: DashboardPageViewModel;
+  let records: ReturnType<typeof signal<OutboxRecord[]>>;
+  let spreadsheet: ReturnType<typeof signal<string | undefined>>;
+  let spreadsheetId$: BehaviorSubject<string | undefined>;
+  let selection$: BehaviorSubject<{ spreadsheetId: string | undefined; sheet: Sheet | undefined }>;
+  let confirmed$: Subject<OutboxRecord>;
+  let sent$: Subject<OutboxRecord>;
+  let loadExpenses: ReturnType<typeof vi.fn>;
+  let dispatch: ReturnType<typeof vi.fn>;
+  let initialRead: Subject<Expense[]>;
+
+  function record(localId: string, enqueuedAt: number, expense: Expense): OutboxRecord {
+    return {
+      localId,
+      kind: 'addExpense',
+      spreadsheetId: 'book',
+      enqueuedAt,
+      attempts: 0,
+      status: 'pending',
+      payload: { sheetId: person.id, expense },
+    };
+  }
+
+  function confirm(confirmed: OutboxRecord): void {
+    records.update(all => all.filter(queued => queued.localId !== confirmed.localId));
+    confirmed$.next(confirmed);
+  }
+
+  function readRows(read: Subject<Expense[]>, rows: Expense[]): void {
+    read.next(rows);
+    read.complete();
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('log', vi.fn());
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(day);
+    records = signal([]);
+    spreadsheet = signal('book');
+    spreadsheetId$ = new BehaviorSubject<string | undefined>('book');
+    selection$ = new BehaviorSubject<{ spreadsheetId: string | undefined; sheet: Sheet | undefined }>({
+      spreadsheetId: 'book',
+      sheet: person,
+    });
+    confirmed$ = new Subject();
+    sent$ = new Subject();
+    initialRead = new Subject();
+    loadExpenses = vi.fn().mockReturnValueOnce(initialRead).mockReturnValue(of([]));
+    dispatch = vi.fn();
+
+    TestBed.configureTestingModule({
+      providers: [
+        DashboardPageViewModel,
+        { provide: Router, useValue: { url: '/dashboard' } },
+        { provide: NetworkStatusService, useValue: { online$: new BehaviorSubject(true) } },
+        { provide: SpreadsheetService, useValue: { getSpreadsheetId: spreadsheet, loadExpenses } },
+        { provide: OutboxService, useValue: { records, confirmed$, sent$ } },
+        { provide: VoiceRecorderService, useValue: { latest: signal(null) } },
+        { provide: ExpenseRecognitionService, useValue: {} },
+        {
+          provide: Store,
+          useValue: {
+            dispatch,
+            selectSignal: () => spreadsheet,
+            select: (selector: unknown) => {
+              if (selector === spreadsheetIdSelector) return spreadsheetId$;
+              if (selector === dashboardSelectionSelector) return selection$;
+              return of([]);
+            },
+          },
+        },
+      ],
+    });
+    model = TestBed.inject(DashboardPageViewModel);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the first confirmed row and saved rows visible until the pass refresh completes', () => {
+    const saved = [
+      { date: day, comment: 'A' },
+      { date: day, comment: 'B' },
+    ];
+    readRows(initialRead, saved);
+    const c = record('c', 1, { date: day, amount: 3, comment: 'C' });
+    const refreshed = new Subject<Expense[]>();
+    loadExpenses.mockReturnValueOnce(refreshed);
+    records.set([c]);
+    expect(model.expenses()).toEqual([{ ...c.payload.expense, enqueuedAt: 1 }, ...saved]);
+
+    confirm(c);
+    sent$.next(c);
+    expect(model.totalsLoading()).toBe(true);
+    expect(model.expenses()).toEqual([c.payload.expense, ...saved]);
+    readRows(refreshed, [c.payload.expense, ...saved]);
+    expect(model.expenses()).toEqual([c.payload.expense, ...saved]);
+    expect(model.totalsLoading()).toBe(false);
+  });
+
+  it('keeps queued rows above saved rows and counts each transfer once in all three totals', () => {
+    readRows(initialRead, []);
+    const c = record('c', 1, { date: new Date(2026, 10, 5, 10), amount: 3, isInDebt: true });
+    const d = record('d', 2, { date: new Date(2026, 10, 5, 11), amount: 5, isInDebt: true });
+    records.set([c, d]);
+    const totals = { daily: '8.00', monthly: '8.00', debt: '8' };
+    expect(model.summary().totals).toMatchObject(totals);
+
+    confirm(c);
+    expect(model.expenses()).toEqual([{ ...d.payload.expense, enqueuedAt: 2 }, c.payload.expense]);
+    expect(model.summary().totals).toMatchObject(totals);
+
+    confirm(d);
+    expect(model.expenses()).toEqual([d.payload.expense, c.payload.expense]);
+    expect(model.summary().totals).toMatchObject(totals);
+    expect(loadExpenses).toHaveBeenCalledTimes(1);
+    loadExpenses.mockReturnValueOnce(of([d.payload.expense, c.payload.expense]));
+    sent$.next(d);
+    expect(loadExpenses).toHaveBeenCalledTimes(2);
+    expect(model.summary().totals).toMatchObject(totals);
+  });
+
+  it('counts identical expenses as distinct purchases and keeps earlier-day debt in monthly totals', () => {
+    readRows(initialRead, []);
+    const earlier = record('earlier', 1, { date: new Date(2026, 10, 1), amount: 3, isInDebt: true });
+    const c = record('c', 2, { date: day, amount: 5 });
+    const duplicate = record('same payload', 3, { ...c.payload.expense });
+    const outside = record('outside', 4, { date: new Date(2026, 10, 6), amount: 99 });
+    records.set([earlier, c, duplicate, outside]);
+    const totals = { daily: '10.00', monthly: '13.00', debt: '3' };
+    expect(model.summary().totals).toMatchObject(totals);
+
+    confirm(earlier);
+    confirm(c);
+    confirm(duplicate);
+    confirm(outside);
+    expect(model.expenses()).toEqual([duplicate.payload.expense, c.payload.expense]);
+    expect(model.summary().totals).toMatchObject(totals);
+    expect(TestBed.inject(ExpensesService).expenses()).toEqual([duplicate.payload.expense, c.payload.expense, earlier.payload.expense]);
+  });
+
+  it('keeps queued rows when a refresh clears the saved list on failure and recovers on the next read', () => {
+    const a = { date: day, amount: 1 };
+    readRows(initialRead, [a]);
+    const c = record('c', 1, { date: day, amount: 3 });
+    const d = record('d', 2, { date: day, amount: 5 });
+    records.set([c, d]);
+    confirm(c);
+    const refreshed = new Subject<Expense[]>();
+    loadExpenses.mockReturnValueOnce(refreshed);
+    sent$.next(c);
+    const queued = { ...d.payload.expense, enqueuedAt: d.enqueuedAt };
+    expect(model.expenses()).toEqual([queued, c.payload.expense, a]);
+
+    refreshed.error(new Error('current read failed'));
+    expect(model.expenses()).toEqual([queued]);
+    expect(model.totalsLoading()).toBe(false);
+    expect(dispatch.mock.calls.filter(([action]) => action.type === AppActions.operationFailed.type)).toEqual([
+      [AppActions.operationFailed({ source: 'loadExpenses$', message: FAILURE_MESSAGES.loadExpenses$ })],
+    ]);
+
+    loadExpenses.mockReturnValueOnce(of([a, c.payload.expense]));
+    sent$.next(c);
+    expect(model.expenses()).toEqual([queued, a, c.payload.expense]);
+  });
+
+  it('clears the selection when the workbook has no person and uses its selected person when available', () => {
+    readRows(initialRead, [{ date: day, amount: 1 }]);
+    spreadsheet.set('other');
+    spreadsheetId$.next('other');
+    selection$.next({ spreadsheetId: 'other', sheet: undefined });
+    expect(model.expenseModel().sheet).toBeNull();
+    expect(model.expenses()).toEqual([]);
+    expect(loadExpenses).toHaveBeenCalledTimes(1);
+
+    const newPerson = { id: person.id, title: 'Other person' };
+    const newRows = [{ date: day, amount: 2 }];
+    loadExpenses.mockReturnValueOnce(of(newRows));
+    selection$.next({ spreadsheetId: 'other', sheet: newPerson });
+    expect(model.expenseModel().sheet).toEqual(newPerson);
+    expect(loadExpenses).toHaveBeenCalledTimes(2);
+    expect(model.expenses()).toEqual(newRows);
   });
 });

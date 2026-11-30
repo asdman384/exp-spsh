@@ -2,12 +2,12 @@ import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Store } from '@ngrx/store';
 import { BehaviorSubject, Subject, of } from 'rxjs';
-import { categoriesSelector, currentSheetSelector, loadingSelector } from 'src/@state';
+import { categoriesSelector, loadingSelector } from 'src/@state';
 import { ExpenseRecognitionService, VoiceRecorderService } from 'src/services';
 import { ReceiptExpense } from 'src/services/expense-recognition/receipt-recognition';
 import { OutboxService } from 'src/services/outbox/outbox.service';
 import { ExpensesService } from '../expenses.service';
-import { DashboardPageViewModel } from './dashboard-page.view-model';
+import { DashboardPageViewModel, dashboardSelectionSelector } from './dashboard-page.view-model';
 
 import { ReceiptReaderService } from 'src/shared/components/receipt-photo-button/receipt-reader.service';
 
@@ -45,8 +45,8 @@ describe('Dashboard receipt draft', () => {
           useValue: {
             selectSignal: () => spreadsheet,
             select: (selector: unknown) =>
-              selector === currentSheetSelector
-                ? of({ id: 1, title: 'A' })
+              selector === dashboardSelectionSelector
+                ? of({ spreadsheetId: spreadsheet(), sheet: { id: 1, title: 'A' } })
                 : selector === categoriesSelector
                   ? categories
                   : selector === loadingSelector
@@ -55,7 +55,7 @@ describe('Dashboard receipt draft', () => {
             dispatch,
           },
         },
-        { provide: ExpensesService, useValue: { expenses: signal([]), add, load: vi.fn() } },
+        { provide: ExpensesService, useValue: { expenses: signal([]), add, load: vi.fn(), clearSelection: vi.fn() } },
         { provide: OutboxService, useValue: { records: signal([]) } },
         { provide: VoiceRecorderService, useValue: { latest: signal(null) } },
         { provide: ExpenseRecognitionService, useValue: { recognizeReceipt } },

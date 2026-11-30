@@ -79,9 +79,9 @@ harness's `typecheck` layer) is what type-checks specs.
 | Row mapping and dates     | `expense-row.spec.ts`, `spreadsheet.service.spec.ts` (URLs/verbs, column E, serial round-trip, DST, delete and category ranges), `spreadsheet.service.replay.spec.ts`                                                                                                 |
 | Helpers                   | `index.spec.ts` (`isExpenseEqual`, `toMessage`), `classify-write-error.spec.ts`, `service-worker-mode.spec.ts`                                                                                                                                                        |
 | State                     | `app.reducers.spec.ts` (`lastError`), `report-failure.spec.ts`, `app.effects.spec.ts` (`showFailureToast$`, `deleteCategory$` row index)                                                                                                                              |
-| Expenses                  | `expenses.service.spec.ts` (add → outbox, load and online wait, delete window and rollback, reload after `sent$`)                                                                                                                                                     |
-| Outbox                    | `outbox.service.spec.ts` (hydration, persist-first add, triggers T1–T5, drain outcomes, notice), `indexed-db-outbox-storage.service.spec.ts`                                                                                                                          |
-| Dashboard form and totals | `dashboard-page.container.spec.ts`, `dashboard-page.view-model.spec.ts`, `parse-amount.spec.ts` (submit/reset, dates, gestures, queued rows, totals, decimal and addition parsing)                                                                                    |
+| Expenses                  | `expenses.service.spec.ts` (add, selection changes, reconnect, outbox promotion, obsolete reads, current-read failure, delete window and rollback, post-pass refresh)                                                                                              |
+| Outbox                    | `outbox.service.spec.ts` (hydration, persist-first add, triggers T1–T5, confirmation before cleanup, drain outcomes, notice), `indexed-db-outbox-storage.service.spec.ts`                                                                                             |
+| Dashboard form and totals | `dashboard-page.container.spec.ts`, `dashboard-page.view-model.spec.ts`, `parse-amount.spec.ts` (submit/reset, dates, gestures, row transfer and styling, totals, decimal and addition parsing)                                                                         |
 | Statistics                | `statistics-summary.spec.ts`, `statistics-data.service.spec.ts`, `statistics.container.spec.ts` (category comparisons, debt, January rollover, obsolete reads, reconnect, drill-down)                                                                                 |
 | Receipts                  | `receipt-recognition.spec.ts`, `dashboard-receipt.spec.ts`, `receipt-photo-button.component.spec.ts`, `receipt-review.component.spec.ts` (validation, confirmation, cancellation, context, dialog, editing)                                                           |
 | Voice and Gemini          | `voice-recorder.service.spec.ts`, `voice-record-button.component.spec.ts`, `expense-recognition.service.spec.ts` (SDK mocked)                                                                                                                                         |
@@ -128,8 +128,10 @@ identified by `spreadsheetId`, `categoriesSheetId`, and `dataSheetId` in the
 private E2E config. The test checks both tab IDs against their titles, restores
 the selection in its own browser context, and opens the dashboard. It adds an
 expense for today in Europe/Warsaw using an existing category and a unique
-comment. It verifies persistence after a reload, deletes the matching row with
-a rightward drag, and checks the deletion after another reload.
+comment. It holds the post-write refresh and checks that one row appears with saved
+styling. It releases the refresh, checks the row and saved values, verifies persistence
+after a reload, deletes the matching row with a rightward drag, and checks the deletion
+after another reload.
 The offline spending scenario disconnects after loading a category, checks the
 pending row, reconnects, and checks for one saved row after a reload. Both
 scenarios match the spreadsheet ID, data tab and expense query on reload. A

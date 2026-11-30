@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { expect, test } from '../../fixtures/test';
 
 const timeZone = 'Europe/Warsaw';
@@ -8,28 +8,60 @@ test('a signed-in user can add spending for today and delete it', async ({ page,
   test.setTimeout(90_000);
   const { spreadsheetId, comment } = spending;
   const row = dashboardPage.expense(comment);
+  const expenseRead = dashboardPage.expenseReadUrl(spending);
+  const totals = page.getByRole('status').filter({ has: page.getByText('Today', { exact: true }) });
 
   // 1. Dashboard and default date
   await test.step("Open the dashboard and check today's date", async () => {
     const today = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'short', day: 'numeric' }).format(new Date());
-    await page.goto('./#/dashboard');
+    const [initialRead] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'GET' && expenseRead(new URL(response.url()))),
+      page.goto('./#/dashboard'),
+    ]);
+    expect(initialRead.ok(), `Read initial expenses (HTTP ${initialRead.status()})`).toBeTruthy();
+    await expect(totals).toHaveAttribute('aria-busy', 'false');
     await expect(page).toHaveURL(/#\/dashboard$/);
     await expect(page.getByRole('textbox', { name: 'Date', exact: true })).toHaveValue(today);
   });
 
-  // 2. Expense entry
-  const category = await test.step('Select a category and add a 12.34 expense', async () => {
-    const selectedCategory = await dashboardPage.selectExpenseCategory();
-    const [saved] = await Promise.all([waitForWrite(page, spreadsheetId, 'insertDimension'), dashboardPage.addExpense('12.34', comment)]);
-    expect(saved.ok(), `Save expense (HTTP ${saved.status()})`).toBeTruthy();
-    return selectedCategory;
+  const category = await dashboardPage.selectExpenseCategory();
+  let releaseRefresh!: () => void;
+  const refreshGate = new Promise<void>(resolve => {
+    releaseRefresh = resolve;
   });
+  const holdRefresh = async (route: Route) => {
+    await refreshGate;
+    await route.continue();
+  };
+  await page.route(expenseRead, holdRefresh, { times: 1 });
+  try {
+    await test.step('Add an expense and check the saved row while its refresh is held', async () => {
+      const [saved] = await Promise.all([
+        waitForWrite(page, spreadsheetId, 'insertDimension'),
+        page.waitForRequest(request => request.method() === 'GET' && expenseRead(new URL(request.url()))),
+        dashboardPage.addExpense('12.34', comment),
+      ]);
+      expect(saved.ok(), `Save expense (HTTP ${saved.status()})`).toBeTruthy();
+      await expect(totals).toHaveAttribute('aria-busy', 'true');
+      await expect(row).toHaveCount(1);
+      await expect(row.getByRole('img', { name: 'Not sent yet' })).toHaveCount(0);
+    });
 
-  // 3. Delivery status
-  await test.step('Check that one expense is visible and marked as sent', async () => {
-    await expect(row).toHaveCount(1);
-    await expect(row.getByRole('img', { name: 'Not sent yet' })).toHaveCount(0);
-  });
+    await test.step('Release the refresh and check the saved category and amount', async () => {
+      const read = page.waitForResponse(response => response.request().method() === 'GET' && expenseRead(new URL(response.url())));
+      releaseRefresh();
+      const refreshed = await read;
+      expect(refreshed.ok(), `Refresh expenses (HTTP ${refreshed.status()})`).toBeTruthy();
+      await expect(totals).toHaveAttribute('aria-busy', 'false');
+      await expect(row).toHaveCount(1);
+      await expect(row.getByRole('img', { name: 'Not sent yet' })).toHaveCount(0);
+      await expect(row.getByRole('cell', { name: category, exact: true })).toBeVisible();
+      await expect(row.getByRole('cell', { name: '12,34', exact: true })).toBeVisible();
+    });
+  } finally {
+    releaseRefresh();
+    await page.unroute(expenseRead, holdRefresh);
+  }
 
   // 4. Saved values
   await test.step('Reload and check the saved category and amount', async () => {

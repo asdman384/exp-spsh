@@ -4,7 +4,7 @@ import { Store } from '@ngrx/store';
 import { of } from 'rxjs';
 import { signal, WritableSignal } from '@angular/core';
 
-import { categoriesSelector, currentSheetSelector, loadingSelector, sheetsSelector } from 'src/@state';
+import { categoriesSelector, loadingSelector, sheetsSelector } from 'src/@state';
 import { VoiceRecorderOutcomeEvent, VoiceRecorderService, VoiceRecorderStatus } from 'src/services';
 
 import { By } from '@angular/platform-browser';
@@ -13,7 +13,7 @@ import { Expense, OutboxRecord, Sheet } from 'src/shared/models';
 
 import { ExpensesService } from '../expenses.service';
 import { DashboardPageContainer } from './dashboard-page.container';
-import { DashboardPageViewModel } from './dashboard-page.view-model';
+import { DashboardPageViewModel, dashboardSelectionSelector } from './dashboard-page.view-model';
 
 class FakeVoiceRecorderService {
   readonly status = signal<VoiceRecorderStatus>('idle');
@@ -27,6 +27,7 @@ class FakeExpensesService {
   readonly expenses = signal<Expense[]>([]);
   readonly isLoading = signal(false);
   readonly load = vi.fn();
+  readonly clearSelection = vi.fn();
   readonly add = vi.fn();
   readonly delete = vi.fn();
 }
@@ -52,7 +53,7 @@ describe('DashboardPageContainer', () => {
     const selectMock = vi.fn((selector: unknown) => {
       if (selector === sheetsSelector) return of([]);
       if (selector === categoriesSelector) return of([]);
-      if (selector === currentSheetSelector) return of(undefined);
+      if (selector === dashboardSelectionSelector) return of({ spreadsheetId: 'book', sheet: undefined });
       if (selector === loadingSelector) return of(false);
       return of(undefined);
     });
@@ -300,6 +301,46 @@ describe('DashboardPageContainer', () => {
     expect(expensesService.delete).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('tr.queued-row')).toBeNull();
     expect(fixture.nativeElement.querySelector('.expense-summary').textContent).toContain('0.00');
+  });
+
+  it('keeps the expense row visible with saved styling while the refresh is pending', () => {
+    const model = fixture.debugElement.injector.get(DashboardPageViewModel);
+    const date = new Date(2026, 10, 5, 12);
+    model.changeSheet({ id: 1, title: 'A' });
+    model.changeDate(date);
+    const expense = { date, amount: 3, category: 'Food', comment: 'C' };
+    const saved = [
+      { date, amount: 1, category: 'Food', comment: 'A' },
+      { date, amount: 2, category: 'Food', comment: 'B' },
+    ];
+    expensesService.expenses.set(saved);
+    records.set([
+      {
+        localId: 'c',
+        kind: 'addExpense',
+        spreadsheetId: 'book',
+        enqueuedAt: 1,
+        attempts: 0,
+        status: 'pending',
+        payload: { sheetId: 1, expense },
+      },
+    ]);
+    const tableRows = () => fixture.debugElement.queryAll(By.css('tr.mat-mdc-row'));
+    const getComments = () => tableRows().map(row => row.query(By.css('.mat-column-comment')).nativeElement.textContent.trim());
+
+    fixture.detectChanges();
+    expect(getComments()).toEqual(['C', 'A', 'B']);
+    expect(tableRows()[0].nativeElement.classList.contains('queued-row')).toBe(true);
+    expect(tableRows()[0].query(By.css('[aria-label="Not sent yet"]'))).not.toBeNull();
+
+    records.set([]);
+    expensesService.expenses.set([expense, ...saved]);
+    expensesService.isLoading.set(true);
+    fixture.detectChanges();
+
+    expect(getComments()).toEqual(['C', 'A', 'B']);
+    expect(tableRows()[0].nativeElement.classList.contains('queued-row')).toBe(false);
+    expect(tableRows()[0].query(By.css('[aria-label="Not sent yet"]'))).toBeNull();
   });
 
   // [AC1]

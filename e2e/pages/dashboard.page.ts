@@ -45,17 +45,17 @@ export class DashboardPage {
     }
   }
 
+  expenseReadUrl({ spreadsheetId, dataSheetId }: { spreadsheetId: string; dataSheetId: number }) {
+    return (url: URL) =>
+      url.origin === 'https://docs.google.com' &&
+      url.pathname === `/a/google.com/spreadsheets/d/${spreadsheetId}/gviz/tq` &&
+      url.searchParams.get('gid') === String(dataSheetId) &&
+      /^select A, B, C, D, E\s+where D >= date /i.test(url.searchParams.get('tq') ?? '');
+  }
+
   async reloadExpenses(sheet: { spreadsheetId: string; dataSheetId: number; comment: string }, expectedCount: number) {
-    const loaded = this.page.waitForResponse(response => {
-      const url = new URL(response.url());
-      return (
-        response.request().method() === 'GET' &&
-        url.origin === 'https://docs.google.com' &&
-        url.pathname === `/a/google.com/spreadsheets/d/${sheet.spreadsheetId}/gviz/tq` &&
-        url.searchParams.get('gid') === String(sheet.dataSheetId) &&
-        /^select A, B, C, D, E\s+where D >= date /i.test(url.searchParams.get('tq') ?? '')
-      );
-    });
+    const expenseRead = this.expenseReadUrl(sheet);
+    const loaded = this.page.waitForResponse(response => response.request().method() === 'GET' && expenseRead(new URL(response.url())));
     await this.page.reload();
     const response = await loaded;
     expect(response.ok(), `Read expenses (HTTP ${response.status()})`).toBeTruthy();

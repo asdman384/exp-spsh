@@ -1,9 +1,9 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Store } from '@ngrx/store';
-import { EMPTY, Subject, catchError, exhaustMap, filter, finalize, map, switchMap, tap } from 'rxjs';
+import { EMPTY, Subject, catchError, exhaustMap, filter, finalize, switchMap, takeUntil, tap } from 'rxjs';
 
-import { AppActions } from 'src/@state';
+import { AppActions, spreadsheetIdSelector } from 'src/@state';
 import { FAILURE_MESSAGES, reportFailure } from 'src/@state/report-failure';
 import { ROUTE } from 'src/constants';
 import { NetworkStatusService, OutboxService, SpreadsheetService } from 'src/services';
@@ -16,10 +16,13 @@ export interface ExpensesFilter {
   to?: Date;
 }
 
+interface DashboardSelection extends Required<ExpensesFilter> {
+  spreadsheetId: string;
+}
+
 /**
- * Owns the list of expenses shown on the dashboard. The list lives in a
- * signal, not in the NgRx store. Every new expense goes through the write outbox; the list is
- * reloaded once the outbox has sent it.
+ * Owns the saved expenses for the selected Dashboard workbook, person, and date range.
+ * Adds each confirmed expense to the list and reloads the selection after the send pass.
  */
 @Injectable({ providedIn: 'root' })
 export class ExpensesService {
@@ -34,44 +37,79 @@ export class ExpensesService {
   private readonly loading = signal(false);
   readonly isLoading = this.loading.asReadonly();
 
-  private readonly load$ = new Subject<ExpensesFilter>();
+  private spreadsheetId: string | undefined;
+  private activeSelection: DashboardSelection | undefined;
+  private readonly load$ = new Subject<DashboardSelection | undefined>();
   private readonly delete$ = new Subject<{ sheet: Sheet; expense: Expense }>();
+  private readonly matchingConfirmations$ = this.outbox.confirmed$.pipe(
+    filter(({ spreadsheetId, payload: { sheetId, expense } }) => {
+      const selection = this.activeSelection;
+      const date = expense.date;
+      return (
+        !!date &&
+        selection?.spreadsheetId === spreadsheetId &&
+        selection.sheetId === sheetId &&
+        date >= selection.from &&
+        date < selection.to
+      );
+    }),
+  );
 
   constructor() {
     this.load$
       .pipe(
-        // Waits for the network, and reloads the last filter when the connection comes back.
-        switchMap(request =>
-          this.status.online$.pipe(
-            filter(Boolean),
-            map(() => request),
-          ),
+        switchMap(selection =>
+          selection
+            ? this.status.online$.pipe(
+                filter(Boolean),
+                switchMap(() => this.readExpenses(selection)),
+              )
+            : EMPTY,
         ),
-        exhaustMap(request => {
-          this.loading.set(true);
-          this.store.dispatch(AppActions.loading({ loading: true }));
-          return this.spreadsheet.loadExpenses(request).pipe(
-            tap(expenses => {
-              this.state.set(expenses);
-              this.store.dispatch(AppActions.loading({ loading: false }));
-            }),
-            catchError(reportFailure('loadExpenses$', this.store)),
-            finalize(() => this.loading.set(false)),
-          );
-        }),
       )
       .subscribe();
 
     this.delete$.pipe(exhaustMap(({ sheet, expense }) => this.deleteRemote(sheet, expense))).subscribe();
 
-    this.outbox.sent$
-      .pipe(filter(() => this.isOnDashboard()))
-      .subscribe(({ payload }) => this.load({ sheetId: payload.sheetId, to: payload.expense.date }));
+    this.store.select(spreadsheetIdSelector).subscribe(spreadsheetId => {
+      if (spreadsheetId === this.spreadsheetId) return;
+      this.spreadsheetId = spreadsheetId;
+      this.clearSelection();
+    });
+
+    this.matchingConfirmations$.subscribe(({ payload: { expense } }) => this.state.update(expenses => [expense, ...expenses]));
+
+    this.outbox.sent$.pipe(filter(() => this.isOnDashboard())).subscribe(() => {
+      if (this.activeSelection) this.load$.next(this.activeSelection);
+    });
   }
 
   load(request: ExpensesFilter): void {
     log('ExpensesService::load', request);
-    this.load$.next(request.from && request.to ? request : monthThroughDay(request.sheetId, request.to ?? new Date()));
+    if (!this.spreadsheetId) {
+      this.clearSelection();
+      return;
+    }
+
+    const { sheetId, from, to } = request;
+    const range = from && to ? { sheetId, from: new Date(from), to: new Date(to) } : monthThroughDay(sheetId, to ?? new Date());
+    const selection = this.activeSelection;
+    if (
+      selection?.spreadsheetId !== this.spreadsheetId ||
+      selection.sheetId !== sheetId ||
+      selection.from.getTime() !== range.from.getTime() ||
+      selection.to.getTime() !== range.to.getTime()
+    ) {
+      this.activeSelection = { spreadsheetId: this.spreadsheetId, ...range };
+      this.state.set([]);
+    }
+    this.load$.next(this.activeSelection);
+  }
+
+  clearSelection(): void {
+    this.activeSelection = undefined;
+    this.state.set([]);
+    this.load$.next(undefined);
   }
 
   /** Queues the expense in the outbox; the outbox sends it when the spreadsheet is reachable. */
@@ -85,7 +123,29 @@ export class ExpensesService {
     this.delete$.next({ sheet, expense });
   }
 
+  private readExpenses({ spreadsheetId, sheetId, from, to }: DashboardSelection) {
+    if (spreadsheetId !== this.spreadsheetId || spreadsheetId !== this.spreadsheet.getSpreadsheetId()) return EMPTY;
+
+    this.loading.set(true);
+    this.store.dispatch(AppActions.loading({ loading: true }));
+    let failed = false;
+    return this.spreadsheet.loadExpenses({ sheetId, from, to }).pipe(
+      takeUntil(this.matchingConfirmations$),
+      tap(expenses => this.state.set(expenses)),
+      catchError(error => {
+        failed = true;
+        this.state.set([]);
+        return reportFailure('loadExpenses$', this.store)(error);
+      }),
+      finalize(() => {
+        this.loading.set(false);
+        if (!failed) this.store.dispatch(AppActions.loading({ loading: false }));
+      }),
+    );
+  }
+
   private deleteRemote(sheet: Sheet, expense: Expense) {
+    const selection = this.activeSelection;
     const index = this.state().findIndex(e => isExpenseEqual(e, expense));
     const backup = ~index ? { expense: this.state()[index], index } : null;
     if (backup) {
@@ -104,7 +164,7 @@ export class ExpensesService {
       tap(() => this.store.dispatch(AppActions.loading({ loading: false }))),
       catchError(e => {
         log(e);
-        if (backup && !this.state().some(x => isExpenseEqual(x, backup.expense))) {
+        if (backup && this.activeSelection === selection && !this.state().some(x => isExpenseEqual(x, backup.expense))) {
           this.state.update(expenses => {
             const restored = [...expenses];
             restored.splice(Math.min(backup.index, restored.length), 0, backup.expense);
@@ -125,7 +185,7 @@ export class ExpensesService {
 }
 
 /** Includes the first day of the month through the selected local calendar day. */
-function monthThroughDay(sheetId: number, date: Date): ExpensesFilter {
+function monthThroughDay(sheetId: number, date: Date): Required<ExpensesFilter> {
   const from = new Date(date.getFullYear(), date.getMonth(), 1);
   const to = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
   return { sheetId, from, to };

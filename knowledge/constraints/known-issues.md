@@ -45,7 +45,6 @@ are stable IDs — fixed items are removed, never renumbered.
 | 24 | **Outbox order can be "order sent", not "order entered".** A retried failed record lands above later sends. | Retry after other sends | `OutboxService` |
 | 33 | **A voice-recognition failure toasts the raw error.** `DashboardPageViewModel` dispatches `operationFailed({ source: 'Gemini', message: error })` with the error object itself, bypassing `FAILURE_MESSAGES`. | Gemini error, or a note with no valid expense | `DashboardPageViewModel.recognizeExpenses` |
 | 34 | **Receipt review queries a heading outside its view.** `viewChild.required('heading')` is read in `afterNextRender`, but `#heading` exists only in the parent button template. The required query can throw when review opens. | opening a recognized receipt draft | `ReceiptReviewComponent` |
-| 35 | **Dashboard can show rows from an older selection.** `ExpensesService` uses `exhaustMap`, drops loads while a request runs, and keeps old rows until success. Loaded rows carry no spreadsheet/person scope. | changing person or date during a load; failed reload | `ExpensesService`, `DashboardPageViewModel` |
 
 # Fragility and debt
 

@@ -85,8 +85,9 @@ A root service, not NgRx; there are no outbox actions, reducer, or selectors.[^s
 
 | Member | Behaviour |
 |---|---|
-| `records` | read-only signal mirroring IndexedDB, ordered by `(enqueuedAt, localId)` |
+| `records` | read-only signal of unconfirmed records in IndexedDB, ordered by `(enqueuedAt, localId)` |
 | `pendingCount`, `failedCount` | `computed` counts by `status` (pending only / failed only) |
+| `confirmed$` | emits each acknowledged record before local removal |
 | `sent$` | emits the last sent record once per pass that sent anything |
 | `init()` | hydrates and subscribes to the triggers; idempotent. `app.config.ts` calls it from `provideAppInitializer` |
 | `add(sheetId, expense)` | builds and queues a record (below) |
@@ -94,7 +95,8 @@ A root service, not NgRx; there are no outbox actions, reducer, or selectors.[^s
 | `sync()` | the toolbar "Send now" (T5) |
 
 `records` is replaced from `storage.getAll()` at hydration, at the start and end of every
-pass, and after Retry/Discard; in between, the pass patches the one record it just changed.
+pass, and after Retry/Discard. These snapshots exclude records already confirmed in the
+session. The pass reads the full storage list to select the next write or retry cleanup.
 A record enters `records` only after its `storage.add` committed. The service still uses the
 NgRx store for two app-wide things: `reportFailure` / `operationFailed` for toasts.
 
@@ -119,8 +121,10 @@ Queued rows precede saved rows in reverse outbox order. A row carries `enqueuedA
 full expense date, amount, category, comment, and debt, then calls `discard(localId)`.
 Identical records lose one entry per swipe. An absent match causes no remote delete.
 A failed removal logs the error and retains the record. There is no active-send coordination.
-Statistics receives no queued rows. After send removal, a row can disappear until the
-saved list reloads; there is no transition state.[^dashboard]
+On acknowledgement, the record leaves the visible queue and its expense moves to the front
+of the saved list when the workbook, person, and loaded date range match. The row loses its
+queued styling and continues to count once in each applicable total. Statistics reads saved
+rows separately.[^dashboard]
 
 # Drain triggers and preconditions
 
@@ -151,7 +155,7 @@ loop:
   offline now                     -> break
   next.spreadsheetId != current   -> failed/'otherSpreadsheet' (newly failed); continue
   SpreadsheetService.addExpense(sheetId, expense)
-    success   -> remember localId; storage.remove; drop from records; continue
+    success   -> remember localId; drop from records; confirmed$.next(record); storage.remove; continue
     retryable -> attempts+1, stays pending; break
     auth      -> as retryable; the first auth stop since the last success also dispatches
                  operationFailed({ source: 'outboxDrain$', message: OUTBOX_MESSAGES.authBlocked })
@@ -164,8 +168,8 @@ sent > 0                          -> sent$.next(last sent record)
 
 Each status change is written to storage first and then patched into `records`.
 
-A storage error inside the loop ends the pass. The in-memory "sent this session" set
-prevents a resend when `remove` failed.
+A storage error inside the loop can end the pass. If local removal fails, the in-memory set
+of confirmed IDs lets the drain retry removal without another write or confirmation.
 
 # `classifyWriteError`
 
@@ -197,8 +201,9 @@ failed record exists.[^notice] Its text differs for `otherSpreadsheet`. Buttons 
   `pendingCount()` / `failedCount()`; clicking calls `sync()`.[^status]
 - A pass that sent something and left nothing pending announces `OUTBOX_MESSAGES.allSent`
   (polite).
-- On `sent$`, `ExpensesService` loads the last sent record's sheet from month start through its date, only when
-  the current route is exactly `/dashboard`.
+- On `sent$`, `ExpensesService` refreshes the active Dashboard selection once when the
+  current route is exactly `/dashboard`. A partial pass with successful writes also emits
+  `sent$`.
 
 # Accepted risks
 

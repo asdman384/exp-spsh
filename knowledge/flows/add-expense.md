@@ -97,15 +97,17 @@ never submits the form, but each expense Gemini recognizes goes to the same
    - `insertDimension` ROWS `[0, 1)`, `inheritFromBefore: false`;
    - `updateCells` at row 0, `fields: 'userEnteredValue'`, with the five cells from
      `toExpenseCells` ([row mapping](../domain/expense.md#row-mapping)).
-5. When a pass has sent at least one record (`OutboxService.sent$`) and the router is on
-   `/dashboard`, `ExpensesService` reloads the month through the date of the last sent record
-   ([load expenses](load-expenses.md)).
+5. On each acknowledgement (`OutboxService.confirmed$`), the outbox removes the visible
+   queue record before local cleanup. `ExpensesService` prepends its expense to the saved list
+   when it matches the active workbook, person, and date range.
+6. When a pass has sent at least one record (`OutboxService.sent$`) and the router is on
+   `/dashboard`, `ExpensesService` reloads the active selection ([load expenses](load-expenses.md)).
 
 # Outcomes
 
 | Path                                          | User sees                                                                                          |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| queued, then sent                             | a grey row and applicable totals after persistence, then a normal row after the saved list reloads |
+| queued, then sent                             | a grey row after persistence that takes on saved styling at acknowledgement, with a single contribution to each applicable total |
 | queued, cannot send yet (offline, signed out) | the announcement, outbox badge, and grey row in the selected Dashboard scope                       |
 | send fails `retryable`/`auth`                 | stays pending; retried on the next trigger                                                         |
 | send fails `terminal`                         | failure notice with Retry / Discard                                                                |
@@ -115,8 +117,8 @@ The form resets before persistence completes, so an entry that cannot be persist
 queued expense appears in the Dashboard list and applicable totals after local persistence.
 This applies to form and voice entries. Pending and failed records remain visible for the
 selected spreadsheet, person, and day. Earlier days in the month contribute only to monthly
-and debt totals. A local discard removes the contribution. After successful send removal,
-the row can disappear until the saved-list reload completes. Statistics uses saved rows only.[^vm]
+and debt totals. A local discard removes the contribution. The refresh replaces the saved
+list with the rows in sheet order. Statistics reads saved rows separately.[^vm]
 
 The date is written as local wall-clock time; a queued expense is converted at send time
 ([known issues](../constraints/known-issues.md) #27).

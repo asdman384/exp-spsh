@@ -1,5 +1,11 @@
 # Knowledge Bundle Update Log
 
+## 2026-11-30 - Keep sent expenses visible
+
+- Transferred each acknowledged outbox expense to the saved Dashboard list for its selection.
+- Cancelled stale Dashboard reads and refreshed the active selection once per successful drain pass.
+- Resolved known issue 35 and updated the outbox and expense-read documentation.
+
 ## 2026-11-28 - Dashboard totals
 
 - Styled the daily, monthly, and debt totals to match Statistics. Each amount and its loading skeleton share a 90 px slot.

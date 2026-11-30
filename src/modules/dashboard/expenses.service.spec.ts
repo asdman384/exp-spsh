@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import { Store } from '@ngrx/store';
 import { BehaviorSubject, Subject, of, throwError } from 'rxjs';
 
-import { AppActions } from 'src/@state';
+import { AppActions, spreadsheetIdSelector } from 'src/@state';
 import { FAILURE_MESSAGES } from 'src/@state/report-failure';
 import { NetworkStatusService, OutboxService, SpreadsheetService } from 'src/services';
 import { Expense, OutboxRecord, Sheet } from 'src/shared/models';
@@ -14,10 +14,23 @@ function makeExpense(comment: string): Expense {
   return { category: 'Food', comment, amount: 12.5, date: new Date(2024, 0, 16, 12, 14, 23), isInDebt: false };
 }
 
+function makeRecord(expense: Expense): OutboxRecord {
+  return {
+    localId: 'r-1',
+    kind: 'addExpense',
+    spreadsheetId: 'spsh-1',
+    payload: { sheetId: 3, expense },
+    enqueuedAt: 1000,
+    status: 'pending',
+    attempts: 0,
+  };
+}
+
 describe('ExpensesService', () => {
-  let outbox: { add: ReturnType<typeof vi.fn>; sent$: Subject<OutboxRecord> };
+  let outbox: { add: ReturnType<typeof vi.fn>; confirmed$: Subject<OutboxRecord>; sent$: Subject<OutboxRecord> };
   let dispatch: ReturnType<typeof vi.fn>;
   let online$: BehaviorSubject<boolean>;
+  let workbook$: BehaviorSubject<string | undefined>;
   let router: { url: string };
   let spreadsheet: {
     getSpreadsheetId: ReturnType<typeof vi.fn>;
@@ -32,9 +45,10 @@ describe('ExpensesService', () => {
   beforeEach(() => {
     // eslint-disable-next-line @typescript-eslint/no-empty-function -- `log` is a global installed by main.ts; tests only need it to exist
     (globalThis as unknown as { log: (...args: unknown[]) => void }).log = () => {};
-    outbox = { add: vi.fn(), sent$: new Subject<OutboxRecord>() };
+    outbox = { add: vi.fn(), confirmed$: new Subject<OutboxRecord>(), sent$: new Subject<OutboxRecord>() };
     dispatch = vi.fn();
     online$ = new BehaviorSubject(true);
+    workbook$ = new BehaviorSubject<string | undefined>('spsh-1');
     router = { url: '/dashboard' };
     spreadsheet = {
       getSpreadsheetId: vi.fn().mockReturnValue('spsh-1'),
@@ -46,7 +60,7 @@ describe('ExpensesService', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: OutboxService, useValue: outbox },
-        { provide: Store, useValue: { dispatch } },
+        { provide: Store, useValue: { dispatch, select: (selector: unknown) => (selector === spreadsheetIdSelector ? workbook$ : of()) } },
         { provide: NetworkStatusService, useValue: { online$ } },
         { provide: SpreadsheetService, useValue: spreadsheet },
         { provide: Router, useValue: router },
@@ -148,18 +162,89 @@ describe('ExpensesService', () => {
       expect(service.isLoading()).toBe(false);
     });
 
-    it('should_report_loadExpenses_failure_and_keep_the_previous_list', () => {
+    it('reports the current load failure once, clears saved rows, and recovers on success', () => {
       spreadsheet.loadExpenses.mockReturnValue(of([makeExpense('a')]));
       service.load({ sheetId: 1 });
       spreadsheet.loadExpenses.mockReturnValue(throwError(() => new Error('boom')));
+      dispatch.mockClear();
 
       service.load({ sheetId: 1 });
 
-      expect(service.expenses()).toEqual([makeExpense('a')]);
+      expect(service.expenses()).toEqual([]);
       expect(service.isLoading()).toBe(false);
-      expect(dispatch).toHaveBeenCalledWith(
+      expect(dispatch.mock.calls.map(([action]) => action)).toEqual([
+        AppActions.loading({ loading: true }),
+        AppActions.loading({ loading: false }),
         AppActions.operationFailed({ source: 'loadExpenses$', message: FAILURE_MESSAGES.loadExpenses$ }),
-      );
+      ]);
+      spreadsheet.loadExpenses.mockReturnValue(of([makeExpense('b')]));
+      service.load({ sheetId: 1 });
+      expect(service.expenses()).toEqual([makeExpense('b')]);
+    });
+
+    it.each(['person', 'day'] as const)('clears rows and detaches the old read when the %s changes', change => {
+      const selected = { sheetId: 3, to: new Date(2024, 0, 16) };
+      const stale = new Subject<Expense[]>();
+      const current = new Subject<Expense[]>();
+      spreadsheet.loadExpenses
+        .mockReturnValueOnce(of([makeExpense('old')]))
+        .mockReturnValueOnce(stale)
+        .mockReturnValueOnce(current);
+      service.load(selected);
+      service.load({ ...selected, to: new Date(selected.to) });
+      expect(service.expenses()).toEqual([makeExpense('old')]);
+
+      service.load(change === 'person' ? { ...selected, sheetId: 4 } : { ...selected, to: new Date(2024, 0, 17) });
+      expect(service.expenses()).toEqual([]);
+      expect(stale.observed).toBe(false);
+      expect(current.observed).toBe(true);
+      stale.next([makeExpense('obsolete')]);
+      expect(service.expenses()).toEqual([]);
+      current.next([makeExpense('new')]);
+      current.complete();
+      expect(service.expenses()).toEqual([makeExpense('new')]);
+    });
+
+    it('invalidates an unmounted Dashboard read on a workbook switch and reconnects only for the new selection', () => {
+      const old = new Subject<Expense[]>();
+      spreadsheet.loadExpenses.mockReturnValue(old);
+      service.load({ sheetId: 3, to: new Date(2024, 0, 16) });
+      old.next([makeExpense('old workbook')]);
+      router.url = '/setup';
+      online$.next(false);
+      workbook$.next('spsh-2');
+      spreadsheet.getSpreadsheetId.mockReturnValue('spsh-2');
+      expect(old.observed).toBe(false);
+      expect(service.expenses()).toEqual([]);
+      old.next([makeExpense('obsolete')]);
+      outbox.confirmed$.next(makeRecord(makeExpense('old workbook send')));
+      outbox.sent$.next(makeRecord(makeExpense('old workbook send')));
+      expect(service.expenses()).toEqual([]);
+      router.url = '/dashboard';
+      service.load({ sheetId: 3, to: new Date(2024, 1, 1) });
+      expect(spreadsheet.loadExpenses).toHaveBeenCalledTimes(1);
+
+      spreadsheet.loadExpenses.mockReturnValue(of([makeExpense('new workbook')]));
+      online$.next(true);
+      expect(spreadsheet.loadExpenses).toHaveBeenCalledTimes(2);
+      expect(spreadsheet.loadExpenses).toHaveBeenLastCalledWith({ sheetId: 3, from: new Date(2024, 1, 1), to: new Date(2024, 1, 2) });
+      expect(service.expenses()).toEqual([makeExpense('new workbook')]);
+    });
+
+    it('cancels a read and a later offline wait when the selection is cleared', () => {
+      const response = new Subject<Expense[]>();
+      spreadsheet.loadExpenses.mockReturnValue(response);
+      service.load({ sheetId: 3 });
+      expect(response.observed).toBe(true);
+      service.clearSelection();
+      expect(response.observed).toBe(false);
+      expect(service.isLoading()).toBe(false);
+
+      online$.next(false);
+      service.load({ sheetId: 3 });
+      service.clearSelection();
+      online$.next(true);
+      expect(spreadsheet.loadExpenses).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -216,35 +301,77 @@ describe('ExpensesService', () => {
   });
 
   describe('reload after the outbox sends', () => {
-    const lastSent: OutboxRecord = {
-      localId: 'r-1',
-      kind: 'addExpense',
-      spreadsheetId: 'spsh-1',
-      payload: { sheetId: 3, expense: makeExpense('lunch') },
-      enqueuedAt: 1000,
-      status: 'pending',
-      attempts: 0,
-    };
+    const lastSent = makeRecord(makeExpense('lunch'));
 
-    it('should_load_the_month_through_the_last_sent_record_day_when_on_dashboard', () => {
+    it('reloads the active normalized range even if the last sent row belongs elsewhere', () => {
+      service.load({ sheetId: 4, to: new Date(2024, 1, 29, 12) });
+      const request = { sheetId: 4, from: new Date(2024, 1, 1), to: new Date(2024, 2, 1) };
+      outbox.confirmed$.next(lastSent);
+      expect(service.expenses()).toEqual([]);
       outbox.sent$.next(lastSent);
 
-      const date = lastSent.payload.expense.date!;
-      const to = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
-      expect(spreadsheet.loadExpenses).toHaveBeenCalledTimes(1);
-      expect(spreadsheet.loadExpenses).toHaveBeenCalledWith({
-        sheetId: 3,
-        from: new Date(date.getFullYear(), date.getMonth(), 1),
-        to,
-      });
+      expect(spreadsheet.loadExpenses.mock.calls).toEqual([[request], [request]]);
     });
 
     it('should_not_reload_on_a_dashboard_sub_route', () => {
+      service.load({ sheetId: 3, to: lastSent.payload.expense.date });
       router.url = '/dashboard/statistics';
 
       outbox.sent$.next(lastSent);
 
+      expect(spreadsheet.loadExpenses).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips the pass refresh without an active selection', () => {
+      outbox.sent$.next(lastSent);
       expect(spreadsheet.loadExpenses).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { outcome: 'success', timing: 'before the pass ends', afterPass: false },
+      { outcome: 'error', timing: 'before the pass ends', afterPass: false },
+      { outcome: 'success', timing: 'during the replacement read', afterPass: true },
+      { outcome: 'error', timing: 'during the replacement read', afterPass: true },
+    ])('ignores a stale $outcome $timing', ({ outcome, afterPass }) => {
+      const [a, b, c] = ['a', 'b', 'c'].map(makeExpense);
+      const record = makeRecord(c);
+      const stale = new Subject<Expense[]>();
+      const replacement = new Subject<Expense[]>();
+      const selection = { sheetId: 3, to: c.date };
+      spreadsheet.loadExpenses
+        .mockReturnValueOnce(of([a, b]))
+        .mockReturnValueOnce(stale)
+        .mockReturnValueOnce(replacement);
+      service.load(selection);
+      service.load(selection);
+
+      outbox.confirmed$.next(record);
+      expect(stale.observed).toBe(false);
+      expect(service.expenses()).toEqual([c, a, b]);
+      expect(service.isLoading()).toBe(false);
+      expect(dispatch).toHaveBeenLastCalledWith(AppActions.loading({ loading: false }));
+
+      if (afterPass) outbox.sent$.next(record);
+      if (outcome === 'success') {
+        stale.next([a]);
+        stale.complete();
+      } else {
+        stale.error(new Error('stale'));
+      }
+      expect(service.expenses()).toEqual([c, a, b]);
+      expect(service.isLoading()).toBe(afterPass);
+      expect(dispatch).toHaveBeenLastCalledWith(AppActions.loading({ loading: afterPass }));
+      expect(dispatch.mock.calls.map(([action]) => action.type)).not.toContain(AppActions.operationFailed.type);
+
+      if (!afterPass) outbox.sent$.next(record);
+      expect(spreadsheet.loadExpenses).toHaveBeenCalledTimes(3);
+      expect(replacement.observed).toBe(true);
+      expect(service.isLoading()).toBe(true);
+      replacement.next([b, c]);
+      replacement.complete();
+      expect(service.expenses()).toEqual([b, c]);
+      expect(service.isLoading()).toBe(false);
+      expect(dispatch).toHaveBeenLastCalledWith(AppActions.loading({ loading: false }));
     });
   });
 });
