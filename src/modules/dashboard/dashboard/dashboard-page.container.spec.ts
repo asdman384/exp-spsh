@@ -174,7 +174,7 @@ describe('DashboardPageContainer', () => {
     fixture.detectChanges();
     const labels = () => Array.from(summary.querySelectorAll('dt'), label => label.textContent.trim());
     const amounts = () => Array.from(summary.querySelectorAll('dd'), amount => amount.textContent.trim());
-    expect(labels()).toEqual(['Daily', 'November', 'Debt']);
+    expect(labels()).toEqual(['November', 'Daily', 'Debt']);
     expect(amounts()).toEqual(['', '', '']);
     expect(summary.querySelectorAll('dd > exp-skeleton')).toHaveLength(3);
     expect(summary.getAttribute('aria-busy')).toBe('true');
@@ -184,7 +184,7 @@ describe('DashboardPageContainer', () => {
     ]);
     expensesService.isLoading.set(false);
     fixture.detectChanges();
-    expect(labels()).toEqual(['Daily', 'November', 'Debt']);
+    expect(labels()).toEqual(['November', 'Daily', 'Debt']);
     expect(amounts()).toEqual(['1258.50', '1258.50', '24']);
     expect(summary.querySelector('exp-skeleton')).toBeNull();
     expect(summary.getAttribute('aria-busy')).toBe('false');
@@ -301,6 +301,11 @@ describe('DashboardPageContainer', () => {
     expect(expensesService.delete).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('tr.queued-row')).toBeNull();
     expect(fixture.nativeElement.querySelector('.expense-summary').textContent).toContain('0.00');
+  });
+
+  it('renders the expense table with the fixed column layout', () => {
+    const table: HTMLTableElement = fixture.nativeElement.querySelector('expenses-table table');
+    expect(table.classList).toContain('fixed-layout');
   });
 
   it('keeps the expense row visible with saved styling while the refresh is pending', () => {

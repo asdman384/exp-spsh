@@ -30,23 +30,24 @@ delete output retain the original row and its display metadata.[^comp]
 
 All are `input()` signals; none is required.
 
-| Input | Type | Default | Meaning |
-|---|---|---|---|
-| `dataSource` | `ReadonlyArray<ExpenseTableRow>` | `[]` | rows to render |
-| `showDateCol` | `boolean` | `true` | `false` hides the date column (dashboard) |
-| `draggable` | `boolean` | `false` | enables swipe-to-delete |
-| `selectable` | `boolean` | `false` | adds the checkbox column |
-| `summaryMonthLabel` | `string` | omitted | supplies the comparison month label and enables summary columns |
-| `selected` | `ReadonlyArray<Expense>` | `[]` | rows to pre-select; an `effect()` clears the `SelectionModel` and re-selects on change |
+| Input               | Type                             | Default | Meaning                                                                                |
+| ------------------- | -------------------------------- | ------- | -------------------------------------------------------------------------------------- |
+| `dataSource`        | `ReadonlyArray<ExpenseTableRow>` | `[]`    | rows to render                                                                         |
+| `showDateCol`       | `boolean`                        | `true`  | `false` hides the date column (dashboard)                                              |
+| `draggable`         | `boolean`                        | `false` | enables swipe-to-delete                                                                |
+| `fixedLayout`       | `boolean`                        | `false` | sets the `fixed-layout` class, which gives the table static column widths (dashboard)  |
+| `selectable`        | `boolean`                        | `false` | adds the checkbox column                                                               |
+| `summaryMonthLabel` | `string`                         | omitted | supplies the comparison month label and enables summary columns                        |
+| `selected`          | `ReadonlyArray<Expense>`         | `[]`    | rows to pre-select; an `effect()` clears the `SelectionModel` and re-selects on change |
 
 # Outputs
 
-| Output | Payload | Behavior |
-|---|---|---|
-| `deleteRow` | `ExpenseTableRow` | dashboard → [delete flow](../flows/delete-expense.md) |
-| `cellClick` | `{ field, cellData, rowData }` | reports a category cell click in the default table |
-| `summarySelectionToggle` | `string \| null` | synchronously reports the category whose checkbox changed, or `null` for the header |
-| `selectionChange` | `ReadonlyArray<Expense>` | emits the selected rows after a change |
+| Output                   | Payload                        | Behavior                                                                            |
+| ------------------------ | ------------------------------ | ----------------------------------------------------------------------------------- |
+| `deleteRow`              | `ExpenseTableRow`              | dashboard → [delete flow](../flows/delete-expense.md)                               |
+| `cellClick`              | `{ field, cellData, rowData }` | reports a category cell click in the default table                                  |
+| `summarySelectionToggle` | `string \| null`               | synchronously reports the category whose checkbox changed, or `null` for the header |
+| `selectionChange`        | `ReadonlyArray<Expense>`       | emits the selected rows after a change                                              |
 
 `selectionChange` is `outputFromObservable()` over `selection.changed`, delayed with
 `delay(0)`. The Statistics page calculates its totals from page data.
@@ -76,6 +77,21 @@ In the default table, amount cells keep their table-cell layout. Their inner `.c
 `display: flex` with a 10 px gap to place amount, share, and delta on one line.
 Material's generated `mat-column-amount` class sets the minimum column width from
 `--exp-table-amount-column-min-width`.
+
+Without `fixedLayout`, the browser sizes the columns from the content of all rows.
+With `fixedLayout`, the table uses `table-layout: fixed`, so row content does not move the
+column boundaries. These custom properties set the column widths:
+
+| Column   | Custom property                     | Default |
+| -------- | ----------------------------------- | ------- |
+| Category | `--exp-table-category-column-width` | 128 px  |
+| Amount   | `--exp-table-amount-column-width`   | 96 px   |
+| Debt     | `--exp-table-debt-column-width`     | 64 px   |
+
+The Comment column has no width and fills the remaining table width. When the Comment
+column is not shown, the last visible column takes the remaining width. Category and
+comment cells use `overflow-wrap: anywhere`, so a long word wraps inside its column.
+The Dashboard sets `fixedLayout`. The Statistics tables do not.
 
 Amounts and deltas explicitly select the Polish locale in the number pipe: a decimal comma, up to two decimal places,
 and a non-breaking space between thousands (for example, `1 026,2`). Shares use up to one

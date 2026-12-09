@@ -35,6 +35,7 @@ export class ExpensesTableComponent {
   readonly showDateCol = input(true);
   readonly dataSource = input<ReadonlyArray<ExpenseTableRow>>([]);
   readonly draggable = input(false);
+  readonly fixedLayout = input(false);
   readonly selectable = input(false);
   readonly selected = input<ReadonlyArray<Expense>>([]);
   readonly summaryMonthLabel = input<string>();

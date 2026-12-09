@@ -2,6 +2,7 @@
   mat-table
   class="exp-table"
   [class.category-summary]="summaryMode()"
+  [class.fixed-layout]="fixedLayout()"
   [attr.aria-label]="summaryMode() ? 'Category spending' : null"
   [dataSource]="dataSource()"
   [trackBy]="trackRow"

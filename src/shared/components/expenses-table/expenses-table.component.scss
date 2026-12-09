@@ -32,6 +32,27 @@
   line-height: 18px;
 }
 
+.fixed-layout {
+  table-layout: fixed;
+
+  .mat-column-category {
+    width: var(--exp-table-category-column-width, 128px);
+    overflow-wrap: anywhere;
+  }
+
+  .mat-column-amount {
+    width: var(--exp-table-amount-column-width, 96px);
+  }
+
+  .mat-column-isInDebt {
+    width: var(--exp-table-debt-column-width, 64px);
+  }
+
+  .mat-column-comment {
+    overflow-wrap: anywhere;
+  }
+}
+
 .column-amount-container {
   display: flex;
   align-items: center;

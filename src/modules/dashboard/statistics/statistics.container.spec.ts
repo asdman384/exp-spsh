@@ -142,6 +142,7 @@ describe('StatisticsContainer', () => {
     showMonth();
     const headings = () => Array.from(root.querySelectorAll('expenses-table .category-summary th'), cell => cell.textContent.trim());
     expect(headings()).toEqual(['Category', 'Amount', 'Share', 'vs Oct']);
+    expect(root.querySelector('expenses-table table.fixed-layout')).toBeNull();
     const cells = (name: string) => Array.from(row(name).cells, cell => cell.textContent.trim());
     expect(cells('Ресторан')).toEqual(['Ресторан', '460,1', '13,3%', '−566,1']);
     expect(cells('Медикаменти')).toEqual(['Медикаменти', '0', '0%', '−56']);
@@ -202,6 +203,7 @@ describe('StatisticsContainer', () => {
       'Lunch',
     ]);
     expect(root.querySelector('expenses-table input')).toBeNull();
+    expect(root.querySelector('expenses-table table.fixed-layout')).toBeNull();
     const back = element<HTMLButtonElement>('[aria-label="Back to categories"]');
     expect(document.activeElement).toBe(back);
     click(back);

@@ -1,5 +1,9 @@
 # Knowledge Bundle Update Log
 
+## 2026-12-09 - Dashboard table column widths
+
+- Added the `fixedLayout` input to `<expenses-table>`. The Dashboard table uses static Category, Amount, and Debt widths, and the Comment column fills the remaining width. Adding or removing rows does not move the column boundaries.
+
 ## 2026-11-30 - Keep sent expenses visible
 
 - Transferred each acknowledged outbox expense to the saved Dashboard list for its selection.

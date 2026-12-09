@@ -231,6 +231,73 @@ describe('ExpensesTableComponent', () => {
     });
   });
 
+  describe('fixedLayout input', () => {
+    function table(): HTMLTableElement {
+      return fixture.nativeElement.querySelector('table');
+    }
+
+    function headerWidth(column: string): number {
+      return fixture.nativeElement.querySelector(`th.mat-column-${column}`).getBoundingClientRect().width;
+    }
+
+    function setUpFixedTable(rows: Expense[]): void {
+      (fixture.nativeElement as HTMLElement).style.width = '425px';
+      fixture.componentRef.setInput('fixedLayout', true);
+      fixture.componentRef.setInput('showDateCol', false);
+      fixture.componentRef.setInput('dataSource', rows);
+      fixture.detectChanges();
+    }
+
+    it('does not set the fixed-layout class by default', () => {
+      fixture.componentRef.setInput('dataSource', [fullRow()]);
+      fixture.detectChanges();
+
+      expect(table().classList).not.toContain('fixed-layout');
+    });
+
+    it('sets the fixed-layout class when fixedLayout is true', () => {
+      fixture.componentRef.setInput('fixedLayout', true);
+      fixture.componentRef.setInput('dataSource', [fullRow()]);
+      fixture.detectChanges();
+
+      expect(table().classList).toContain('fixed-layout');
+      expect(getComputedStyle(table()).tableLayout).toBe('fixed');
+    });
+
+    it('keeps the Category and Comment widths when a row with long text and a large amount is added', () => {
+      const rows = [fullRow({ category: 'Food', comment: 'lunch' })];
+      setUpFixedTable(rows);
+      const categoryBefore = headerWidth('category');
+      const commentBefore = headerWidth('comment');
+      const tableBefore = table().getBoundingClientRect().width;
+
+      setUpFixedTable([
+        ...rows,
+        fullRow({
+          category: 'Supercalifragilisticexpialidociouscategoryname',
+          comment: 'A very long comment that is much longer than every other comment in the table',
+          amount: 1234567.89,
+        }),
+      ]);
+
+      expect(headerWidth('category')).toBe(categoryBefore);
+      expect(headerWidth('comment')).toBe(commentBefore);
+      expect(table().getBoundingClientRect().width).toBe(tableBefore);
+    });
+
+    it('keeps the Category width when the Debt column appears', () => {
+      const rows = [fullRow({ isInDebt: false })];
+      setUpFixedTable(rows);
+      expect(renderedHeaderColumns(fixture)).not.toContain('isInDebt');
+      const categoryBefore = headerWidth('category');
+
+      setUpFixedTable([...rows, fullRow({ isInDebt: true })]);
+
+      expect(renderedHeaderColumns(fixture)).toContain('isInDebt');
+      expect(headerWidth('category')).toBe(categoryBefore);
+    });
+  });
+
   // [AC7 / draggable input]
   describe('draggable input', () => {
     it('should_disable_drag_by_default', () => {

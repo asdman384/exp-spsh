@@ -142,5 +142,11 @@
   }
 </div>
 
-<expenses-table [dataSource]="expenses()" [showDateCol]="false" [draggable]="true" (deleteRow)="handleDeleteExpense($event)">
+<expenses-table
+  [dataSource]="expenses()"
+  [showDateCol]="false"
+  [draggable]="true"
+  [fixedLayout]="true"
+  (deleteRow)="handleDeleteExpense($event)"
+>
 </expenses-table>
