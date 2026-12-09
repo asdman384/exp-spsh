@@ -6,7 +6,6 @@
 - **Theme**: Angular Material (deeppurple-amber)
 - **New components**: default to `.scss` (via schematics config)
 
-
 ## TypeScript Best Practices
 
 - Use strict type checking
@@ -43,7 +42,6 @@
 ## State Management
 
 - Use signals for local component state
-- Use `computed()` for derived state
 - Keep state transformations pure and predictable
 - Do NOT use `mutate` on signals, use `update` or `set` instead
 

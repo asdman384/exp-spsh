@@ -52,8 +52,7 @@ npx ng test --ui                                        # interactive Vitest UI
 
 ```bash
 npm run lint            # ng lint -- ESLint + angular-eslint over src/**/*.ts and src/**/*.html
-npx tsc -b tsconfig.app.json tsconfig.spec.json tsconfig.e2e.json   # plain TS project-reference build; also
-                                                   # type-checks *.spec.ts, which `build` does not
+npx tsc -b tsconfig.app.json tsconfig.spec.json tsconfig.e2e.json   # plain TS project-reference build;
 ```
 
 The lint target also checks `e2e/**/*.ts` and `playwright.config.ts`. The harness
@@ -82,8 +81,7 @@ type-check failure. `APP_ID` is the Google Cloud project number, used by the Pic
 
 ## Architecture
 
-Angular 22 standalone, zoneless PWA (`provideZonelessChangeDetection`; no `zone.js`) + NgRx 22.
-Components default to `OnPush`. **There is no backend**: the user's own Google
+Angular 22 standalone, zoneless PWA (`provideZonelessChangeDetection`; no `zone.js`) + NgRx 22. **There is no backend**: the user's own Google
 Spreadsheet is the database and the browser calls Google APIs directly. The `gapi` client
 library is never loaded — only its TypeScript types are used. Sheets and OAuth requests use Angular's `HttpClient`;
 Gemini uses the lazy `@google/genai` SDK and `fetch`.
@@ -110,9 +108,3 @@ claim against its sources before acting on it irreversibly.
 [`docs/backend-less-assessment.md`](docs/backend-less-assessment.md) is a judgement rather
 than a description: it evaluates the Sheets-as-backend design and ranks the improvements that
 keep it.
-
-## Subagents
-
-`.claude/agents/` defines planner, architect, implementer, tester, reviewer, and orchestrator
-roles, plus the `/orchestrate` command. They write to `docs/specs/`, `docs/architecture/`,
-`docs/reviews/`, and `docs/dod/`.
