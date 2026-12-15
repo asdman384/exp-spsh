@@ -60,7 +60,7 @@ With the default inputs, the table selects columns in this order:
 1. `select` first when `selectable()`;
 2. then each of `date`, `category`, `amount`, `comment`, `isInDebt` that has data and is not
    hidden — "has data" means some row's value is not `undefined`, except `isInDebt`, which
-   needs some row with `true`.
+   needs some row with `true`, and `comment`, which needs some row with non-blank text.
 
 The Statistics detail projection supplies `date`, `amount`, and `comment`.
 The Dashboard shows the **Debt** column when a debt row exists.
@@ -103,7 +103,15 @@ decimal place. Statistics totals use the same format. Date pipes use the global 
 - A row with `enqueuedAt !== undefined`, including zero, has grey text and a small
   `cloud_upload` icon in the category cell. The icon has `role="img"`, `aria-hidden="false"`,
   and `aria-label="Not sent yet"`. It remains visible when the date column is hidden.
-  Pending and failed records use the same display. Plain saved and aggregate rows have no icon.
+  Pending and failed records use the same display. Saved and aggregate rows keep the icon
+  element with zero width and opacity and `aria-hidden="true"`, so it is not visible. The glyph
+  comes from a CSS `::before` rule, so the icon adds no text to the cell.
+- Outside summary mode, `trackRow` keys a row by its date to the second, amount, category,
+  trimmed comment (blank equals none), and `isInDebt`. A queued row, the saved row that
+  replaces it, and the same row read again from the sheet keep one `<tr>`. Removing
+  `queued-row` then starts CSS transitions: the text color changes to the normal color and
+  the icon fades out and collapses in 400 ms. With `prefers-reduced-motion: reduce`, the
+  change is instant. Summary mode keys rows by category.
 - A partial selection gives the header checkbox an indeterminate state. The default table
   omits the row checkbox for `TOTAL`. In the summary, every category has a checkbox in
   selection mode, including `TOTAL`. An empty summary disables the header checkbox.
@@ -116,7 +124,16 @@ Rows are `cdkDrag` locked to the x axis, disabled unless `draggable()`. Beyond 1
 `isDelete` shows a delete placeholder; on drop the row is moved off-screen and `deleteRow`
 emits, otherwise it `reset()`s. `dragging` clears 250 ms after drop.
 
-The flung row is stored in `lastDeletedDragRow`; an `effect()` on `dataSource()` resets it on
-the next data change so a reused DOM row does not stay off-screen.
+The flung row is stored in `lastDeletedDragRow`. An `effect()` on `dataSource()` (it does not
+track `lastDeletedDragRow`) resets the row when the next data still holds a row with the same
+key, for example after a failed delete. A row that is no longer in the data stays off screen.
+
+The drop handler adds the `row-deleted` class to the flung row element directly, because the
+parent usually removes the row in the same change detection pass and a removed view does not
+apply its template bindings. Every row has `animate.leave="row-leave"`.
+When the flung row leaves the data, Angular keeps it in the DOM during the `row-collapse`
+animation: its height goes to zero in 250 ms with its content hidden, so the rows below move up
+smoothly. Other removed rows have no animation and leave at once. With
+`prefers-reduced-motion: reduce`, the flung row also leaves at once.
 
 [^comp]: ExpensesTableComponent

@@ -114,11 +114,70 @@
   color: #888;
 }
 
-.queued-icon {
+.status-icon {
   height: 16px;
+  width: 0;
+  margin-right: 0;
+  overflow: hidden;
+  opacity: 0;
   font-size: 16px;
   vertical-align: text-top;
-  margin-right: 4px;
+
+  &::before {
+    content: 'cloud_upload';
+  }
+
+  &.queued-icon {
+    width: 24px;
+    margin-right: 4px;
+    opacity: 1;
+  }
+}
+
+// A queued row and its saved row share one `<tr>` (see `trackRow`), so the change from queued to
+// saved is a class change: the gray text and the cloud icon fade out.
+@media (prefers-reduced-motion: no-preference) {
+  .cdk-drag {
+    transition:
+      transform 250ms cubic-bezier(0, 0, 0.2, 1),
+      color 400ms ease-out;
+  }
+
+  .status-icon {
+    transition:
+      opacity 400ms ease-out,
+      width 400ms ease-out,
+      margin-right 400ms ease-out;
+  }
+}
+
+// A row removed by the swipe gesture is already off screen. Angular keeps it in the DOM while the
+// `row-leave` animation runs (`animate.leave`), and its height collapses, so the rows below move up
+// smoothly. Other removals (for example a date change) are instant.
+@media (prefers-reduced-motion: no-preference) {
+  tr.row-deleted.row-leave {
+    animation: row-collapse 250ms ease-out forwards;
+
+    td {
+      font-size: 0;
+      line-height: 0;
+      border-bottom-width: 0;
+    }
+
+    td > * {
+      display: none;
+    }
+  }
+}
+
+@keyframes row-collapse {
+  from {
+    height: var(--mat-table-row-item-container-height, 52px);
+  }
+
+  to {
+    height: 0;
+  }
 }
 
 .statistic-detail {

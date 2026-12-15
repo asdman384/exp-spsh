@@ -1,12 +1,14 @@
-@if (enabled) {
-  @for (i of numbers; track $index) {
-    <div
-      class="material-icons snow"
-      [ngClass]="{
-        'material-icons-outlined': ocasion === 'snow',
-      }"
-    >
-      {{ i ? icons[ocasion].regular : icons[ocasion].alternate }}
-    </div>
-  }
+@for (f of flakes; track $index) {
+  <div
+    class="material-icons snow"
+    [class.material-icons-outlined]="ocasion === 'snow'"
+    [style.left.vw]="f.x"
+    [style.--drift]="f.drift + 'vw'"
+    [style.font-size.px]="f.size"
+    [style.opacity]="f.opacity"
+    [style.animation-duration]="f.fall + 's, ' + f.sway + 's'"
+    [style.animation-delay]="f.delay + 's, ' + f.delay + 's'"
+  >
+    {{ f.alternate ? icons[ocasion].alternate : icons[ocasion].regular }}
+  </div>
 }

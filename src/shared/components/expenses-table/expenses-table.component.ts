@@ -2,7 +2,7 @@ import '@angular/common/locales/global/pl';
 import { SelectionModel } from '@angular/cdk/collections';
 import { CdkDrag, CdkDragEnd, CdkDragMove, CdkDragStart, DragDropModule } from '@angular/cdk/drag-drop';
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, computed, effect, input, output, signal } from '@angular/core';
+import { Component, computed, effect, input, output, signal, untracked } from '@angular/core';
 import { outputFromObservable } from '@angular/core/rxjs-interop';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatIconModule } from '@angular/material/icon';
@@ -15,6 +15,16 @@ import { Expense, ExpenseTableRow } from 'src/shared/models';
 const DEFAULT_COLS: Array<keyof Expense> = ['date', 'category', 'amount', 'comment', 'isInDebt'];
 const SUMMARY_COLS = ['category', 'amount', 'share', 'delta'] as const;
 const DELETE_THRESHOLD = 100;
+
+/**
+ * Row identity for the table. A queued row, the saved row that replaces it, and the same row read
+ * again from the sheet share one key (second precision, blank comment = none), so the table keeps
+ * one `<tr>` and CSS can animate the change from queued to saved.
+ */
+function rowKey(row: Expense): string {
+  const seconds = row.date ? Math.floor(row.date.getTime() / 1000) : '';
+  return [seconds, row.amount, row.category, row.comment?.trim() ?? '', !!row.isInDebt].join('|');
+}
 
 @Component({
   selector: 'expenses-table',
@@ -58,7 +68,7 @@ export class ExpensesTableComponent {
     return this.selectable() ? ['select', ...cols] : cols;
   });
 
-  protected readonly trackRow = (_index: number, row: ExpenseTableRow) => (this.summaryMode() ? row.category : row);
+  protected readonly trackRow = (_index: number, row: ExpenseTableRow) => (this.summaryMode() ? row.category : rowKey(row));
 
   constructor() {
     effect(() => {
@@ -68,9 +78,12 @@ export class ExpensesTableComponent {
     });
 
     effect(() => {
-      this.dataSource();
-      const row = this.lastDeletedDragRow();
-      if (row?._dragRef['_rootElement']) {
+      const rows = this.dataSource();
+      const row = untracked(this.lastDeletedDragRow);
+      // Bring the swiped row back only when it is still in the data (the delete did not happen).
+      // A removed row stays off screen while its leave animation collapses it.
+      if (row?._dragRef['_rootElement'] && rows.some(r => rowKey(r) === rowKey(row.data))) {
+        row.element.nativeElement.classList.remove('row-deleted');
         row.reset();
       }
     });
@@ -95,6 +108,9 @@ export class ExpensesTableComponent {
 
     if (event.distance.x > DELETE_THRESHOLD) {
       this.lastDeletedDragRow.set(event.source);
+      // Set directly, not by a template binding: the parent usually removes the row in the same
+      // change detection pass, and a removed view does not apply its bindings before the leave animation.
+      event.source.element?.nativeElement.classList.add('row-deleted');
       event.source.setFreeDragPosition({ x: window.outerWidth, y: 0 });
       this.deleteRow.emit(event.source.data);
     } else {
@@ -135,6 +151,10 @@ export class ExpensesTableComponent {
 
     if (field === 'isInDebt') {
       return exps.some(e => e[field] === true);
+    }
+
+    if (field === 'comment') {
+      return exps.some(e => !!e.comment?.trim());
     }
 
     return exps.some(e => e[field] !== undefined);

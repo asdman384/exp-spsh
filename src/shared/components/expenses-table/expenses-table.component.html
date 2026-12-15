@@ -93,9 +93,16 @@
       @if (summaryMode()) {
         <button type="button">{{ row.category }}</button>
       } @else {
-        @if (row.enqueuedAt !== undefined) {
-          <mat-icon class="queued-icon" role="img" aria-hidden="false" aria-label="Not sent yet">cloud_upload</mat-icon>
-        }
+        <!-- Kept in every row, so the icon can fade out when the row is saved. The glyph comes from CSS,
+             so it does not add text to the cell. -->
+        @let queued = row.enqueuedAt !== undefined;
+        <mat-icon
+          class="status-icon"
+          [class.queued-icon]="queued"
+          [attr.role]="queued ? 'img' : null"
+          [attr.aria-hidden]="queued ? 'false' : 'true'"
+          [attr.aria-label]="queued ? 'Not sent yet' : null"
+        ></mat-icon>
         {{ row.category }}
       }
     </td>
@@ -130,6 +137,7 @@
     [attr.data-category]="summaryMode() ? row.category : null"
     [class.previous-only]="summaryMode() && row.previousOnly"
     [class.queued-row]="row.enqueuedAt !== undefined"
+    animate.leave="row-leave"
     (cdkDragMoved)="cdkDragMoved($event)"
     (cdkDragEnded)="cdkDragEnded($event)"
     (cdkDragStarted)="cdkDragStarted($event)"

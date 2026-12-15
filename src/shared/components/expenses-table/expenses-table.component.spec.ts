@@ -1,4 +1,4 @@
-import { CdkDragEnd } from '@angular/cdk/drag-drop';
+import { CdkDrag, CdkDragEnd } from '@angular/cdk/drag-drop';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatCheckbox } from '@angular/material/checkbox';
 import { By } from '@angular/platform-browser';
@@ -97,6 +97,43 @@ describe('ExpensesTableComponent', () => {
     expect(deleted).toHaveBeenCalledExactlyOnceWith(queued);
   });
 
+  describe('queued to saved transition', () => {
+    const bodyRows = () => fixture.debugElement.queryAll(By.css('tr[mat-row]')).map(row => row.nativeElement as HTMLElement);
+
+    it('keeps one row element when a queued row is saved and read again', () => {
+      const other = fullRow({ category: 'Rent', date: new Date('2024-01-01T08:00:00') });
+      const expense = fullRow({ comment: '', date: new Date('2024-01-01T10:00:00.250') });
+      fixture.componentRef.setInput('dataSource', [{ ...expense, enqueuedAt: 1 }, other]);
+      fixture.detectChanges();
+      const [queuedRow, otherRow] = bodyRows();
+      expect(queuedRow.classList).toContain('queued-row');
+
+      fixture.componentRef.setInput('dataSource', [expense, other]);
+      fixture.detectChanges();
+      expect(bodyRows()).toEqual([queuedRow, otherRow]);
+      expect(queuedRow.classList).not.toContain('queued-row');
+
+      // The sheet read returns new objects without milliseconds or an empty comment.
+      const reloaded = fullRow({ comment: undefined, date: new Date('2024-01-01T10:00:00') });
+      fixture.componentRef.setInput('dataSource', [reloaded, { ...other }]);
+      fixture.detectChanges();
+      expect(bodyRows()).toEqual([queuedRow, otherRow]);
+      expect(fixture.debugElement.query(By.css('tr[mat-row]')).injector.get(CdkDrag).data).toBe(reloaded);
+    });
+
+    it('hides the status icon of a saved row from assistive technology', () => {
+      fixture.componentRef.setInput('dataSource', [fullRow()]);
+      fixture.detectChanges();
+
+      const icon = fixture.nativeElement.querySelector('.status-icon') as HTMLElement;
+      expect(icon.classList).not.toContain('queued-icon');
+      expect(icon.getAttribute('aria-hidden')).toBe('true');
+      expect(icon.hasAttribute('role')).toBe(false);
+      expect(icon.hasAttribute('aria-label')).toBe(false);
+      expect(getComputedStyle(icon).opacity).toBe('0');
+    });
+  });
+
   // [AC7 / showDateCol input]
   describe('showDateCol input', () => {
     it('should_render_date_column_when_showDateCol_is_true', () => {
@@ -131,6 +168,13 @@ describe('ExpensesTableComponent', () => {
       fixture.detectChanges();
 
       expect(renderedHeaderColumns(fixture)).toEqual(['date', 'category', 'amount', 'comment', 'isInDebt']);
+    });
+
+    it('should_hide_comment_column_when_every_comment_is_empty', () => {
+      fixture.componentRef.setInput('dataSource', [fullRow({ comment: '' }), fullRow({ comment: '  ' })]);
+      fixture.detectChanges();
+
+      expect(renderedHeaderColumns(fixture)).toEqual(['date', 'category', 'amount']);
     });
 
     it('should_render_one_body_row_per_dataSource_entry_with_matching_cell_content', () => {
@@ -399,6 +443,54 @@ describe('ExpensesTableComponent', () => {
       rowDe.triggerEventHandler('cdkDragEnded', fakeDragEnd);
 
       expect(deleteHandler).not.toHaveBeenCalled();
+    });
+
+    /** Swipes the first row away. `remaining`, when given, is set from the `deleteRow` handler, as the Dashboard does. */
+    function swipeAwayFirstRow(rows: Expense[], remaining?: Expense[]): { drag: CdkDrag; tr: HTMLElement } {
+      fixture.componentRef.setInput('draggable', true);
+      fixture.componentRef.setInput('dataSource', rows);
+      fixture.detectChanges();
+      const rowDe = fixture.debugElement.query(By.css('tr[mat-row]'));
+      const drag = rowDe.injector.get(CdkDrag);
+      vi.spyOn(drag, 'reset');
+      if (remaining) fixture.componentInstance.deleteRow.subscribe(() => fixture.componentRef.setInput('dataSource', remaining));
+      rowDe.triggerEventHandler('cdkDragEnded', { distance: { x: 150, y: 0 }, source: drag } as unknown as CdkDragEnd<Expense>);
+      fixture.detectChanges();
+      return { drag, tr: rowDe.nativeElement as HTMLElement };
+    }
+
+    it('keeps a removed swiped row off screen while it collapses, then removes it', async () => {
+      // TestBed disables animate.leave unless a test asks for it.
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ imports: [ExpensesTableComponent], animationsEnabled: true });
+      fixture = TestBed.createComponent(ExpensesTableComponent);
+      fixture.detectChanges();
+      const kept = fullRow({ category: 'Rent' });
+      // The row leaves the data in the same change detection pass as the swipe.
+      const { drag, tr } = swipeAwayFirstRow([fullRow(), kept], [kept]);
+
+      expect(tr.classList).toContain('row-deleted');
+      expect(drag.reset).not.toHaveBeenCalled();
+      expect(tr.isConnected).toBe(true);
+      expect(tr.classList).toContain('row-leave');
+
+      expect(tr.getAnimations().map(animation => (animation as CSSAnimation).animationName)).toContainEqual(
+        expect.stringMatching(/row-collapse$/),
+      );
+
+      await new Promise(resolve => setTimeout(resolve, 400));
+      expect(tr.isConnected).toBe(false);
+      expect(fixture.debugElement.queryAll(By.css('tr[mat-row]'))).toHaveLength(1);
+    });
+
+    it('brings a swiped row back when it stays in the data', () => {
+      const row = fullRow();
+      const { drag } = swipeAwayFirstRow([row]);
+
+      fixture.componentRef.setInput('dataSource', [{ ...row }]);
+      fixture.detectChanges();
+
+      expect(drag.reset).toHaveBeenCalled();
     });
   });
 

@@ -59,8 +59,5 @@
         ]
       }
     ]
-  },
-  "enabledPlugins": {
-    "adlc@skills-marketplace": true
   }
 }

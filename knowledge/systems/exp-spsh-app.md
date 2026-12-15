@@ -57,8 +57,10 @@ the repo root.
 
 # Non-product code
 
-- `SnowComponent` (`src/fun/snow/`) is always in the `AppComponent` template but renders 50
-  flakes only on **14 February**.
+- `SnowComponent` (`src/fun/snow/`) is always in the `AppComponent` template. In December,
+  January, and February it renders 100 decorative flakes (hearts on **14 February**). Each launch
+  gives each flake new random position, size, opacity, and speed values in TypeScript. Two shared
+  CSS keyframes (`fall`, `sway`) move each flake down and start it again at the top.
 - `src/modules/playground/**` — an unguarded sandbox at `#/playground`, with its own README.
 - `src/modules/playground2/**` — a second unguarded sandbox at `#/playground2`.
 

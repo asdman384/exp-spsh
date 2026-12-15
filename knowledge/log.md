@@ -1,5 +1,22 @@
 # Knowledge Bundle Update Log
 
+## 2026-12-16 - Swipe delete animation
+
+- A row removed by the swipe gesture collapses in 250 ms, so the rows below move up smoothly. The swiped row is reset only when its data stays after a data change.
+
+## 2026-12-16 - Sent expense animation
+
+- The expenses table animates a queued row that becomes a saved row: the grey text fades to the normal color and the cloud icon fades out in 400 ms. With reduced motion, the change is instant.
+- The table keys rows by expense fields, so the queued row and its saved row share one `<tr>` and CSS transitions do the animation.
+
+## 2026-12-16 - Empty comment column
+
+- The expenses table shows the Comment column only when a row has non-blank comment text. A queued expense from the form has an empty comment, and it no longer shows an empty Comment column.
+
+## 2026-12-15 - Snow animation
+
+- Moved the random flake values from SCSS to TypeScript, so each launch gives new values. The component renders 100 flakes with two shared keyframes instead of one generated keyframe set for each flake.
+
 ## 2026-12-09 - Dashboard table column widths
 
 - Added the `fixedLayout` input to `<expenses-table>`. The Dashboard table uses static Category, Amount, and Debt widths, and the Comment column fills the remaining width. Adding or removing rows does not move the column boundaries.
