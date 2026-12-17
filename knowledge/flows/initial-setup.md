@@ -13,8 +13,8 @@ sources:
     resource: ../../src/modules/setup/setup-page/setup-page.container.html
     title: Setup form template
   - id: report
-    resource: ../../src/services/spreadsheet/category-spending-report.ts
-    title: Category spending report
+    resource: ../../src/services/spreadsheet/spending-reports.ts
+    title: Spending reports (Overview and Years overview)
   - id: picker
     resource: ../../src/services/picker/picker.service.ts
     title: PickerService
@@ -44,18 +44,21 @@ tab titles or creates missing tabs. It formats `categories` (two columns) first,
 expense and category rows remain unchanged. Each tab is complete only after its format
 request succeeds.[^setup]
 
-# Optional Overview report
+# Optional Overview reports
 
-After Setup formats both tabs, it reads the selected file's metadata again. If the file
-contains the tagged spending report, Setup refreshes its list of people. The list includes
-the names after the `data_` prefix from all matching tabs in spreadsheet order, including hidden tabs.
-If the file has no report, Setup offers **Add Overview** beside **Finish** once the category
-step is complete. The owner can add the report on any later visit.[^report]
+Setup manages two report tabs together: `Overview` and `Years overview`. After Setup formats both
+data tabs, it reads the selected file's metadata again. For each tagged report in the file, Setup
+refreshes its list of people. The list includes the names after the `data_` prefix from all matching
+tabs in spreadsheet order, including hidden tabs. If one or both reports are missing, Setup offers
+**Add Overview** beside **Finish** once the category step is complete. **Add Overview** creates the
+missing reports and refreshes the existing one in one batch. The owner can add the reports on any
+later visit.[^report]
 
 **Retry report** reads fresh metadata for the same file. After a failed inspection it checks
-the report again. After a failed Add it creates a missing report or refreshes the existing one.
-If an unrelated tab uses the title `Overview`, Setup asks the owner to rename it. An invalid
-report grid or ambiguous report tag prompts the owner to check the report in Sheets.
+the reports again. After a failed Add it creates the missing reports or refreshes the existing ones.
+If an unrelated tab uses the title `Overview` or `Years overview`, Setup asks the owner to rename it.
+An invalid report grid or ambiguous report tag prompts the owner to check the reports in Sheets.
+When one report has a conflict, Setup writes to neither report.
 The owner can finish Setup after either conflict or a failed report request.[^setup]
 
 # Category choice
@@ -103,4 +106,4 @@ network access and does not use the expense outbox.[^setup]
 [^picker]: PickerService
 [^setuphtml]: Setup form template
 [^setup]: SettingsPageContainer
-[^report]: Category spending report
+[^report]: Spending reports (Overview and Years overview)

@@ -1,94 +1,45 @@
-import { CATEGORIES_SHEET_TITLE, DATA_SHEET_TITLE_PREFIX } from 'src/constants/spreadsheets';
+import { CATEGORIES_SHEET_TITLE } from 'src/constants/spreadsheets';
 
-export type ReportOutcome = 'absent' | 'ready' | 'title-conflict' | 'roster-conflict';
+import {
+  AMOUNT_FORMAT,
+  AMOUNT_LABEL,
+  BLANK,
+  ReportDefinition,
+  ReportUpdate,
+  SELECTED_TAB,
+  SheetsRequest,
+  firstDateFormula,
+  label,
+  reportMetadata,
+  reportUpdate,
+  rosterUpdate,
+  selector,
+  sheetReference,
+} from './report-sheet';
+
+export type { ReportOutcome } from './report-sheet';
 
 const REPORT_TITLE = 'Overview';
 const REPORT_MONTHS = 13; // The 12 previous calendar months and the current month.
-const REPORT_KEY = 'exp_spsh.report';
 const REPORT_VALUE = 'category_spending_v1';
 const ROSTER_COLUMN = 3; // Overview!D:D
-const AMOUNT_LABEL = 'Spending';
-const AMOUNT_FORMAT = { numberFormat: { type: 'NUMBER', pattern: '#,##0.00' } };
 
-type SheetsRequest = gapi.client.sheets.Request;
-type Cell = gapi.client.sheets.CellData;
+export const CATEGORY_SPENDING_REPORT: ReportDefinition = {
+  title: REPORT_TITLE,
+  value: REPORT_VALUE,
+  rosterColumn: ROSTER_COLUMN,
+  create: createReport,
+};
 
-interface ReportUpdate {
-  outcome: ReportOutcome;
-  requests: SheetsRequest[];
+export function categorySpendingReportUpdate(
+  spreadsheet: gapi.client.sheets.Spreadsheet,
+  createIfMissing: boolean,
+  reservedIds: number[] = [],
+): ReportUpdate {
+  return reportUpdate(spreadsheet, createIfMissing, CATEGORY_SPENDING_REPORT, reservedIds);
 }
 
-export function categorySpendingReportUpdate(spreadsheet: gapi.client.sheets.Spreadsheet, createIfMissing: boolean): ReportUpdate {
-  const sheets = spreadsheet.sheets ?? [];
-  const tags = sheets.flatMap(sheet =>
-    (sheet.developerMetadata ?? [])
-      .filter(tag => tag.metadataKey === REPORT_KEY && tag.metadataValue === REPORT_VALUE)
-      .map(tag => ({ tag, sheet })),
-  );
-  const report = tags[0]?.sheet;
-  const people = sheets
-    .filter(sheet => sheet !== report)
-    .map(sheet => sheet.properties)
-    .sort((left, right) => (left?.index ?? 0) - (right?.index ?? 0))
-    .map(properties => properties?.title ?? '')
-    .filter(title => title.startsWith(DATA_SHEET_TITLE_PREFIX))
-    .map(title => title.slice(DATA_SHEET_TITLE_PREFIX.length))
-    .filter(name => name.trim().length > 0);
-
-  if (report) {
-    const properties = report.properties;
-    const rowCount = properties?.gridProperties?.rowCount;
-    const tag = tags[0].tag;
-    if (
-      tags.length !== 1 ||
-      tag.visibility !== 'DOCUMENT' ||
-      properties?.sheetId === undefined ||
-      tag.location?.sheetId !== properties.sheetId ||
-      (properties.sheetType ?? 'GRID') !== 'GRID' ||
-      ROSTER_COLUMN >= (properties.gridProperties?.columnCount ?? 0) ||
-      !rowCount
-    ) {
-      return { outcome: 'roster-conflict', requests: [] };
-    }
-    const requests: SheetsRequest[] = [];
-    if (people.length > rowCount) {
-      requests.push({ appendDimension: { sheetId: properties.sheetId, dimension: 'ROWS', length: people.length - rowCount } });
-    }
-    requests.push(rosterUpdate(properties.sheetId, people));
-    return { outcome: 'ready', requests };
-  }
-
-  if (sheets.some(sheet => sheet.properties?.title?.toLowerCase() === REPORT_TITLE.toLowerCase())) {
-    return { outcome: 'title-conflict', requests: [] };
-  }
-  if (!createIfMissing) return { outcome: 'absent', requests: [] };
-
-  const usedIds = new Set(sheets.map(sheet => sheet.properties?.sheetId));
-  let sheetId = 1;
-  while (usedIds.has(sheetId)) sheetId++;
-  return { outcome: 'ready', requests: createReport(sheetId, people) };
-}
-
-function label(value: string): Cell {
-  return { userEnteredValue: { stringValue: value } };
-}
-
-function selector(source: string): Cell {
-  return {
-    dataValidation: { condition: { type: 'ONE_OF_RANGE', values: [{ userEnteredValue: source }] }, strict: true, showCustomUi: true },
-  };
-}
-
-function rosterUpdate(sheetId: number, people: string[]): SheetsRequest {
-  // With a range, Sheets also clears old values below the last supplied row.
-  const range = { sheetId, startColumnIndex: ROSTER_COLUMN, endColumnIndex: ROSTER_COLUMN + 1 };
-  return { updateCells: { range, fields: 'userEnteredValue', rows: people.map(person => ({ values: [label(person)] })) } };
-}
-
-// Semicolons work in both decimal-comma and decimal-point workbooks.
-const SELECTED_TAB = `"'${DATA_SHEET_TITLE_PREFIX}"&SUBSTITUTE($B$1;"'";"''")&"'!"`;
-const BLANK = 'IFERROR(NA())';
-const FIRST_DATE = `=IFERROR(IF(AND($B$1<>"";OR(ARRAYFORMULA(EXACT($B$1;$D:$D))));LET(purchase_dates;INDIRECT(${SELECTED_TAB}&"D:D");IF(COUNT(purchase_dates)>0;MIN(purchase_dates);${BLANK}));${BLANK}))`;
+const FIRST_DATE = firstDateFormula('$D:$D');
 
 function monthRow(row: number): gapi.client.sheets.RowData {
   const start = `A${row}`;
@@ -115,7 +66,7 @@ function createReport(sheetId: number, people: string[]): SheetsRequest[] {
   const lastAmount = { ...chartRange, startRowIndex: chartRange.endRowIndex - 1, startColumnIndex: 1, endColumnIndex: 2 };
   const monthlyAmounts = `B5:B${chartRange.endRowIndex}`;
   const rows: gapi.client.sheets.RowData[] = [
-    { values: [label('user'), selector(`=${REPORT_TITLE}!$D:$D`)] },
+    { values: [label('user'), selector(`=${sheetReference(REPORT_TITLE)}!$D:$D`)] },
     { values: [label('Category'), selector(`=${CATEGORIES_SHEET_TITLE}!$A:$A`)] },
     {
       values: [
@@ -132,11 +83,7 @@ function createReport(sheetId: number, people: string[]): SheetsRequest[] {
         properties: { sheetId, title: REPORT_TITLE, gridProperties: { rowCount: Math.max(40, people.length), columnCount: 10 } },
       },
     },
-    {
-      createDeveloperMetadata: {
-        developerMetadata: { metadataKey: REPORT_KEY, metadataValue: REPORT_VALUE, visibility: 'DOCUMENT', location: { sheetId } },
-      },
-    },
+    reportMetadata(sheetId, REPORT_VALUE),
     {
       updateCells: {
         start: { sheetId, rowIndex: 0, columnIndex: 0 },
@@ -160,7 +107,7 @@ function createReport(sheetId: number, people: string[]): SheetsRequest[] {
         ],
       },
     },
-    rosterUpdate(sheetId, people),
+    rosterUpdate(sheetId, ROSTER_COLUMN, people),
     {
       updateDimensionProperties: {
         range: { sheetId, dimension: 'COLUMNS', startIndex: 3, endIndex: 5 },

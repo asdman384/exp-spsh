@@ -192,6 +192,15 @@ describe('ExpensesTableComponent', () => {
     it('should_render_no_body_rows_when_dataSource_is_empty', () => {
       expect(fixture.debugElement.queryAll(By.css('tr[mat-row]')).length).toBe(0);
     });
+
+    it('keeps the Category and Amount header when dataSource becomes empty', () => {
+      fixture.componentRef.setInput('dataSource', [fullRow({ isInDebt: true })]);
+      fixture.detectChanges();
+      fixture.componentRef.setInput('dataSource', []);
+      fixture.detectChanges();
+
+      expect(renderedHeaderColumns(fixture)).toEqual(['category', 'amount']);
+    });
   });
 
   describe('month summary', () => {
@@ -481,6 +490,26 @@ describe('ExpensesTableComponent', () => {
       await new Promise(resolve => setTimeout(resolve, 400));
       expect(tr.isConnected).toBe(false);
       expect(fixture.debugElement.queryAll(By.css('tr[mat-row]'))).toHaveLength(1);
+    });
+
+    it('removes a row that was not swiped without waiting for the row transitions', async () => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ imports: [ExpensesTableComponent], animationsEnabled: true });
+      fixture = TestBed.createComponent(ExpensesTableComponent);
+      fixture.componentRef.setInput('dataSource', [fullRow()]);
+      fixture.detectChanges();
+      const tr = fixture.debugElement.query(By.css('tr[mat-row]')).nativeElement as HTMLElement;
+
+      fixture.componentRef.setInput('dataSource', []);
+      fixture.detectChanges();
+
+      expect(getComputedStyle(tr).transitionDuration).toBe('0s');
+      // The `.cdk-drag` transitions last 400 ms; with no transition, Angular removes the row in its next
+      // animation frame callback. Wait for frames, not wall time, so a busy test run does not fail.
+      const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      await nextFrame();
+      await nextFrame();
+      expect(tr.isConnected).toBe(false);
     });
 
     it('brings a swiped row back when it stays in the data', () => {

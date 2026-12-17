@@ -153,7 +153,12 @@
 
 // A row removed by the swipe gesture is already off screen. Angular keeps it in the DOM while the
 // `row-leave` animation runs (`animate.leave`), and its height collapses, so the rows below move up
-// smoothly. Other removals (for example a date change) are instant.
+// smoothly. Other removals (for example a date change) are instant: when no animation runs, Angular
+// waits for the longest declared transition, so a leaving row that was not swiped declares none.
+tr.row-leave:not(.row-deleted) {
+  transition: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   tr.row-deleted.row-leave {
     animation: row-collapse 250ms ease-out forwards;

@@ -34,25 +34,34 @@ async function setupFile(page: Page, loseCreateResponse = false) {
       return route.fulfill({ json });
     }
     const { requests } = request.postDataJSON() as gapi.client.sheets.BatchUpdateSpreadsheetRequest;
-    const add = requests?.find(r => r.addSheet)?.addSheet?.properties;
+    const added = requests?.flatMap(r => r.addSheet?.properties ?? []) ?? [];
+    if (added.some(add => add.title === 'Overview' || add.title === 'Years overview')) {
+      reportWrites.push('create');
+      expect(added.map(add => add.title)).toEqual(['Overview', 'Years overview']);
+      const tags = requests?.flatMap(r => r.createDeveloperMetadata?.developerMetadata ?? []) ?? [];
+      expect(tags).toHaveLength(2);
+      expect(requests?.filter(r => r.addChart)).toHaveLength(2);
+      for (const [index, add] of added.entries()) {
+        sheets.push({ properties: { ...add }, developerMetadata: [tags[index]] });
+      }
+      if (loseCreateResponse) return route.abort('failed');
+      return route.fulfill({ json: { replies: [] } });
+    }
+    const add = added[0];
     if (add) {
       const properties = { sheetId: sheets.length + 10, ...add };
-      if (add.title === 'Overview') {
-        reportWrites.push('create');
-        const tag = requests?.find(r => r.createDeveloperMetadata)?.createDeveloperMetadata?.developerMetadata;
-        expect(tag).toBeDefined();
-        expect(requests?.filter(r => r.addChart)).toHaveLength(1);
-        sheets.push({ properties, developerMetadata: [tag!] });
-        if (loseCreateResponse) return route.abort('failed');
-      } else {
-        sheets.push({ properties });
-      }
+      sheets.push({ properties });
       return route.fulfill({ json: { replies: [{ addSheet: { properties } }] } });
     }
     if (requests?.some(r => r.updateCells)) {
-      expect(requests).toHaveLength(1);
+      const sheetId = (title: string) => sheets.find(sheet => sheet.properties?.title === title)?.properties?.sheetId;
+      expect(requests).toHaveLength(2);
       expect(requests[0].updateCells).toMatchObject({
-        range: { sheetId: sheets.find(sheet => sheet.properties?.title === 'Overview')?.properties?.sheetId, startColumnIndex: 3, endColumnIndex: 4 },
+        range: { sheetId: sheetId('Overview'), startColumnIndex: 3, endColumnIndex: 4 },
+        fields: 'userEnteredValue',
+      });
+      expect(requests[1].updateCells).toMatchObject({
+        range: { sheetId: sheetId('Years overview'), startColumnIndex: 5, endColumnIndex: 6 },
         fields: 'userEnteredValue',
       });
       reportWrites.push('refresh');

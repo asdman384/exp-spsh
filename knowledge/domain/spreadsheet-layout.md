@@ -18,6 +18,12 @@ sources:
   - id: report
     resource: ../../src/services/spreadsheet/category-spending-report.ts
     title: Category spending report
+  - id: years
+    resource: ../../src/services/spreadsheet/years-spending-report.ts
+    title: Years spending report
+  - id: shared
+    resource: ../../src/services/spreadsheet/report-sheet.ts
+    title: Shared report tab discovery and roster
   - id: serialdoc
     resource: https://developers.google.com/sheets/api/reference/rest/v4/DateTimeRenderOption
     title: Sheets DateTimeRenderOption (SERIAL_NUMBER)
@@ -31,6 +37,7 @@ sources:
 | `categories` | 2 | setup (`addSheet(title, 2)`) | one [category](category.md) per row |
 | `data_<name>` | 5 | setup (`addSheet(title, EXPENSE_COLUMN_COUNT)`) | one [expense](expense.md) per row, per person |
 | `Overview` | 10 on creation | **Add Overview** in Setup | spending for the selected person and category over the previous 12 months and the current month |
+| `Years overview` | 10 on creation | **Add Overview** in Setup | monthly spending for the selected person in all categories, one line for each of the current year and the two previous years |
 | anything else | — | the user | ignored; setup picks up only non-hidden tabs whose title contains `data_` |
 
 Category and personal expense tabs start with one row. Their first row holds data.
@@ -82,6 +89,30 @@ After creation, Setup refreshes the user list in column D and clears obsolete na
 If the list needs more space, Setup appends rows. The owner can edit the selectors, formulas and chart in
 Sheets.[^report]
 
+# `Years overview`
+
+| Location on creation | Use |
+|---|---|
+| B1 | Person dropdown with names from the hidden roster column. It starts empty. |
+| A3:D3 | `Month` header, then the year labels: the year before last, last year and the current year. The labels are also the legend of the chart. |
+| A4:D15 | Month names `Jan` to `Dec`, and for each year column the spending total of that month with two decimal places and no currency symbol. |
+| A16:D16 | `Year total` and the total of the 12 monthly amounts of each year. Blank when all monthly amounts of that year are blank. |
+| F:F | Hidden user list, one name per matching `data_<name>` tab in tab order, including hidden tabs. |
+| G1 | Hidden formula for the earliest numeric purchase date in the selected person's D column. |
+| A18 | Anchor of the native line chart with a legend at the bottom, three lines and visible point markers. |
+
+The spreadsheet calendar determines the current year. Each amount sums C for all categories and a timestamp
+in D from the start of that month up to the start of the next month, exclusive. Column E (debt) has no part in
+this total.[^years]
+
+With the selector empty, a person outside the roster, or no dated purchases, all amounts are blank. Months
+before the person's first purchase and months after the current month also have blank amounts, so the line of
+the current year stops at the current month. From the first purchase month onward, a month with no purchases
+has a numeric zero.[^years]
+
+After creation, Setup refreshes the user list in column F and clears obsolete names, in the same way as for
+`Overview`.[^shared]
+
 # Date encoding
 
 ## Serial numbers (writes, and `values.get` reads)
@@ -119,4 +150,6 @@ never `eval`s. See [gviz](../interfaces/gviz-query.md).
 
 [^row]: Column order and date conversion
 [^report]: Category spending report
+[^years]: Years spending report
+[^shared]: Shared report tab discovery and roster
 [^serialdoc]: Sheets DateTimeRenderOption (SERIAL_NUMBER)

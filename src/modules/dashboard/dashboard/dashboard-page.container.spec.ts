@@ -13,6 +13,7 @@ import { Expense, OutboxRecord, Sheet } from 'src/shared/models';
 
 import { ExpensesService } from '../expenses.service';
 import { DashboardPageContainer } from './dashboard-page.container';
+import { DashboardDevHooks, DEV_HOOKS_KEY } from './dashboard-dev-hooks';
 import { DashboardPageViewModel, dashboardSelectionSelector } from './dashboard-page.view-model';
 
 class FakeVoiceRecorderService {
@@ -78,10 +79,11 @@ describe('DashboardPageContainer', () => {
 
   describe('Date swipe overlay', () => {
     it.each([
-      { x: -80, from: new Date(2026, 0, 1), to: new Date(2025, 11, 31) },
-      { x: 80, from: new Date(2026, 11, 31), to: new Date(2027, 0, 1) },
-      { x: -80, from: new Date(2028, 2, 1), to: new Date(2028, 1, 29) },
-      { x: 80, from: new Date(2026, 2, 29), to: new Date(2026, 2, 30) },
+      // A swipe to the right goes to the previous day; a swipe to the left goes to the next day.
+      { x: 80, from: new Date(2026, 0, 1), to: new Date(2025, 11, 31) },
+      { x: -80, from: new Date(2026, 11, 31), to: new Date(2027, 0, 1) },
+      { x: 80, from: new Date(2028, 2, 1), to: new Date(2028, 1, 29) },
+      { x: -80, from: new Date(2026, 2, 29), to: new Date(2026, 2, 30) },
     ])('changes the selected calendar day on swipe ($x, $from)', ({ x, from, to }) => {
       const model = fixture.debugElement.injector.get(DashboardPageViewModel);
       model.expenseModel.update(value => ({ ...value, date: from, sheet: { id: 7, title: 'A' } }));
@@ -142,6 +144,26 @@ describe('DashboardPageContainer', () => {
     it('opens the calendar on a tap', () => {
       gesture(2);
       expect(document.querySelector('mat-calendar')).not.toBeNull();
+    });
+  });
+
+  describe('Development date hooks', () => {
+    const hooks = () => (globalThis as unknown as Record<string, { dashboard?: DashboardDevHooks } | undefined>)[DEV_HOOKS_KEY]?.dashboard;
+
+    it('changes the date through window.expDev.dashboard and removes the hooks on destroy', () => {
+      const model = fixture.debugElement.injector.get(DashboardPageViewModel);
+      model.expenseModel.update(value => ({ ...value, date: new Date(2026, 0, 1) }));
+      const api = hooks();
+      expect(api).toBeDefined();
+      expect(api!.date()).toBe('2026-01-01');
+      expect(api!.prev()).toBe('2025-12-31');
+      expect(api!.next()).toBe('2026-01-01');
+      expect(api!.shift(31)).toBe('2026-02-01');
+      expect(api!.setDate('2028-02-29')).toBe('2028-02-29');
+      expect(model.expenseModel().date.toDateString()).toBe(new Date(2028, 1, 29).toDateString());
+      expect(() => api!.setDate('29.02.2028')).toThrow();
+      fixture.destroy();
+      expect(hooks()).toBeUndefined();
     });
   });
 
@@ -256,6 +278,40 @@ describe('DashboardPageContainer', () => {
       }),
     );
     expect(page.expenseModel()).toEqual({ date, sheet, amount: null, category: null, comment: '', isInDebt: false });
+  });
+
+  it('keeps the empty amount field pristine without an error after a submitted expense', () => {
+    const page = fixture.componentInstance as unknown as {
+      expenseModel: WritableSignal<{
+        date: Date;
+        sheet: Sheet | null;
+        amount: number | null;
+        category: string | null;
+        comment: string;
+        isInDebt: boolean;
+      }>;
+    };
+    page.expenseModel.set({
+      date: new Date(2026, 0, 15),
+      sheet: { id: 7, title: 'data_test' },
+      amount: 42,
+      category: 'Food',
+      comment: '',
+      isInDebt: false,
+    });
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('.input-amount input') as HTMLInputElement;
+    input.dispatchEvent(new Event('blur'));
+
+    fixture.nativeElement.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(expensesService.add).toHaveBeenCalled();
+    expect(input.value).toBe('');
+    expect(input.classList).toContain('ng-pristine');
+    expect(input.classList).toContain('ng-untouched');
+    expect(fixture.nativeElement.querySelector('.input-amount').classList).not.toContain('mat-form-field-invalid');
+    expect(fixture.nativeElement.querySelector('.input-amount mat-error')).toBeNull();
   });
 
   it('does not submit an incomplete form or delete without a selected sheet', () => {

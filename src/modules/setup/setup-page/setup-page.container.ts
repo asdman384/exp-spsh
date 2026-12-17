@@ -14,7 +14,7 @@ import { EMPTY, Observable, catchError, concatMap, finalize, from, map, of, swit
 import { AppActions, categoriesSheetIdSelector, currentSheetSelector, spreadsheetIdSelector } from 'src/@state';
 import { CATEGORIES_SHEET_ID, CATEGORIES_SHEET_TITLE, DATA_SHEETS, DATA_SHEET_TITLE_PREFIX, ROUTE, SPREADSHEET_ID } from 'src/constants';
 import { AbstractSecurityService, PickerService, SpreadsheetService } from 'src/services';
-import type { ReportOutcome } from 'src/services/spreadsheet/category-spending-report';
+import type { ReportOutcome } from 'src/services/spreadsheet/spending-reports';
 import { EXPENSE_COLUMN_COUNT } from 'src/services/spreadsheet/expense-row';
 import { Category, Sheet, Userinfo } from 'src/shared/models';
 
@@ -47,9 +47,9 @@ export class SettingsPageContainer {
   protected readonly reportError = computed(() => {
     switch (this.report()) {
       case 'title-conflict':
-        return 'A tab named Overview already exists. You can rename that tab in Sheets, then retry, or select Finish.';
+        return 'A tab named Overview or Years overview already exists. You can rename that tab in Sheets, then retry, or select Finish.';
       case 'roster-conflict':
-        return 'Setup could not identify the report’s people list. Check the report in Sheets or select Finish.';
+        return 'Setup could not identify a report’s people list. Check the reports in Sheets or select Finish.';
       case 'failed':
         return 'Could not update Overview. Retry the report or select Finish.';
       default:
@@ -183,7 +183,7 @@ export class SettingsPageContainer {
   private syncReport(id: string, createIfMissing: boolean): Observable<ReportOutcome | 'failed'> {
     this.createReportOnRetry = createIfMissing;
     this.report.set('checking');
-    return this.spreadsheetService.syncCategorySpendingReport(id, createIfMissing).pipe(
+    return this.spreadsheetService.syncSpendingReports(id, createIfMissing).pipe(
       catchError(error => {
         log(error);
         return of('failed' as const);

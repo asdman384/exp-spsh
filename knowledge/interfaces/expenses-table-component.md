@@ -61,6 +61,8 @@ With the default inputs, the table selects columns in this order:
 2. then each of `date`, `category`, `amount`, `comment`, `isInDebt` that has data and is not
    hidden — "has data" means some row's value is not `undefined`, except `isInDebt`, which
    needs some row with `true`, and `comment`, which needs some row with non-blank text.
+   `category` and `amount` are always shown, also with no rows, so the header stays while
+   the Dashboard loads another day.
 
 The Statistics detail projection supplies `date`, `amount`, and `comment`.
 The Dashboard shows the **Debt** column when a debt row exists.
@@ -133,7 +135,10 @@ parent usually removes the row in the same change detection pass and a removed v
 apply its template bindings. Every row has `animate.leave="row-leave"`.
 When the flung row leaves the data, Angular keeps it in the DOM during the `row-collapse`
 animation: its height goes to zero in 250 ms with its content hidden, so the rows below move up
-smoothly. Other removed rows have no animation and leave at once. With
+smoothly. Other removed rows have no animation and leave on the next frame: when no
+animation runs, Angular waits for the longest declared transition, so
+`tr.row-leave:not(.row-deleted)` sets `transition: none` to cancel the 400 ms `.cdk-drag`
+transitions. With
 `prefers-reduced-motion: reduce`, the flung row also leaves at once.
 
 [^comp]: ExpensesTableComponent

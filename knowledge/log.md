@@ -1,5 +1,28 @@
 # Knowledge Bundle Update Log
 
+## 2026-12-17 - Years overview report
+
+- Added the `Years overview` tab. It has a person dropdown, the monthly spending of that person in all categories for the current year and the two previous years, a total for each year, and a line chart with one line and one legend entry for each year. Debt is not included.
+- **Add Overview** in Setup now creates `Overview` and `Years overview` in one batch. A spreadsheet that has only `Overview` shows **Add Overview** again to add the missing tab.
+- Moved the shared report discovery and roster logic to `report-sheet.ts`. Renamed `syncCategorySpendingReport` to `syncSpendingReports`.
+
+## 2026-12-17 - Reversed date swipe
+
+- A swipe to the right on the Dashboard Date field goes to the previous day, and a swipe to the left goes to the next day. Before, the directions were opposite. The arrow keys do not change.
+
+## 2026-12-17 - Pristine amount after submit
+
+- After a saved expense, the Dashboard resets the `NgForm` submitted state. Before, Angular Material showed the required error on the empty Amount field because the form stayed submitted.
+
+## 2026-12-17 - Stable table header on date change
+
+- The expenses table always shows the Category and Amount columns, also with no rows, so the header does not disappear while the Dashboard loads another day.
+- A removed row that was not swiped leaves on the next frame. Before, Angular kept it for about 450 ms because it waited for the declared `.cdk-drag` transitions.
+
+## 2026-12-17 - Dashboard development date hooks
+
+- Development builds register `window.expDev.dashboard` (`prev`, `next`, `shift`, `setDate`, `date`) to change the dashboard date without a swipe gesture.
+
 ## 2026-12-16 - Swipe delete animation
 
 - A row removed by the swipe gesture collapses in 250 ms, so the rows below move up smoothly. The swiped row is reset only when its data stays after a data change.

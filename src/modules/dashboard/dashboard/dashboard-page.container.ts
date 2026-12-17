@@ -1,6 +1,6 @@
 import { AsyncPipe, DatePipe } from '@angular/common';
-import { Component, inject, input, signal, viewChild } from '@angular/core';
-import { FormsModule, NgModel } from '@angular/forms';
+import { Component, ElementRef, inject, input, signal, viewChild } from '@angular/core';
+import { FormsModule, NgForm, NgModel } from '@angular/forms';
 import { FormField, form, required } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -20,6 +20,7 @@ import { DashboardPageViewModel } from './dashboard-page.view-model';
 import { ReceiptPhotoButtonComponent } from 'src/shared/components/receipt-photo-button/receipt-photo-button.component';
 import { ReceiptReaderService } from 'src/shared/components/receipt-photo-button/receipt-reader.service';
 import { parseAmount } from './parse-amount';
+import { registerDashboardDevHooks } from './dashboard-dev-hooks';
 
 @Component({
   selector: 'dashboard-page',
@@ -80,6 +81,8 @@ export class DashboardPageContainer {
   protected readonly minDate = new Date(new Date().getFullYear(), 0, 1);
   protected readonly amountText = signal<string | null>(null);
   private readonly amountInput = viewChild<NgModel>('amountInput');
+  private readonly ngForm = viewChild(NgForm);
+  private readonly dateOverlay = viewChild<ElementRef<HTMLElement>>('dateOverlay');
   protected readonly amountPattern = /\s*-?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:\s*\+\s*-?(?:\d+(?:[.,]\d*)?|[.,]\d+))*\s*/;
 
   protected onAmountInput(text: string): void {
@@ -101,6 +104,11 @@ export class DashboardPageContainer {
 
   constructor() {
     inject(Store).dispatch(AppActions.setTitle({ title: 'Dashboard', icon: 'dashboard' }));
+    registerDashboardDevHooks({
+      currentDate: () => this.expenseModel().date,
+      shiftDate: days => this.shiftDate(days, this.dateOverlay()?.nativeElement),
+      selectDate: date => this.onDateChange(date),
+    });
   }
 
   protected onSubmit(event: Event): void {
@@ -108,6 +116,8 @@ export class DashboardPageContainer {
     if (this.expenseForm().valid() && this.viewModel.saveExpense()) {
       this.amountText.set(null);
       this.amountInput()?.reset('');
+      // Material shows errors on a submitted form; clear the submitted state so the empty amount stays error-free.
+      this.ngForm()?.resetForm();
       this.expenseForm().reset(this.expenseModel());
     }
   }
@@ -135,7 +145,7 @@ export class DashboardPageContainer {
     const y = event.clientY - start.y;
     this.suppressDateClick = Math.hypot(x, y) > 8;
     if (Math.abs(x) >= 40 && Math.abs(x) > Math.abs(y)) {
-      this.onDateSwipe(x > 0 ? 'right' : 'left', overlay);
+      this.onDateSwipe(x > 0 ? 'left' : 'right', overlay);
     }
   }
 
@@ -153,11 +163,17 @@ export class DashboardPageContainer {
   }
 
   protected onDateSwipe(direction: 'left' | 'right', overlay: HTMLElement): void {
+    this.shiftDate(direction === 'left' ? -1 : 1, overlay);
+  }
+
+  private shiftDate(days: number, overlay: HTMLElement | undefined): void {
+    if (days === 0) return;
     const date = new Date(this.expenseModel().date);
-    date.setDate(date.getDate() + (direction === 'left' ? -1 : 1));
+    date.setDate(date.getDate() + days);
     this.onDateChange(date);
+    if (!overlay) return;
     overlay.getAnimations().forEach(animation => animation.cancel());
-    const positions = direction === 'right' ? ['100% 0', '0% 0'] : ['0% 0', '100% 0'];
+    const positions = days > 0 ? ['100% 0', '0% 0'] : ['0% 0', '100% 0'];
     overlay.animate(
       [
         { backgroundPosition: positions[0], opacity: 0 },

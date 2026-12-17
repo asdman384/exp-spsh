@@ -15,6 +15,9 @@ sources:
   - id: html
     resource: ../../src/modules/dashboard/dashboard/dashboard-page.container.html
     title: Dashboard form template
+  - id: hooks
+    resource: ../../src/modules/dashboard/dashboard/dashboard-dev-hooks.ts
+    title: Dashboard development hooks
   - id: amount
     resource: ../../src/modules/dashboard/dashboard/parse-amount.ts
     title: Amount expression parser
@@ -43,13 +46,21 @@ A Signal Forms form (`@angular/forms/signals`) over one `expenseModel` signal
 - `comment` — autosizing textarea with a clear icon; `isInDebt` — checkbox.
 
 The Date field has a transparent swipe button over it. A horizontal gesture of at least
-40 CSS pixels, with horizontal distance greater than vertical distance, runs a wave in
-that direction. Left subtracts one local calendar day from the selected date; right adds one.
+40 CSS pixels, with horizontal distance greater than vertical distance, runs a wave and changes the date.
+A swipe to the right subtracts one local calendar day from the selected date;
+a swipe to the left adds one. The left arrow key subtracts one day; the right arrow key adds one.
 The handler calls `changeDate`, which logs the date, sets its hours and minutes to the
 current local time, and loads expenses for the selected person. The swipe handler does not
 check the calendar minimum. Swipes do not open the calendar. A tap opens the calendar.
-Vertical gestures can scroll the page. Left and right arrow keys also run the handler.
+Vertical gestures can scroll the page.
 The wave has zero duration when the user requests reduced motion.[^page][^html]
+
+In development builds (`isDevMode()`), the dashboard registers `window.expDev.dashboard`
+for scripted date changes, for example from the DevTools MCP `evaluate_script` tool:
+`prev()`, `next()`, `shift(days)`, `setDate('YYYY-MM-DD')`, and `date()`. Each call
+returns the selected date as `YYYY-MM-DD`. `prev`, `next`, and `shift` use the same path
+as a swipe, including the wave. `setDate` uses the calendar path. The hooks are removed
+when the dashboard is destroyed. Production builds do not register them.[^hooks]
 
 `sheet`, `amount`, and `category` are typed `| null`, not `| undefined`: Signal Forms treats
 an `undefined`-able value as an optional field, which breaks `[formField]` and `required()`.
@@ -86,7 +97,8 @@ never submits the form, but each expense Gemini recognizes goes to the same
 
 1. `onSubmit` prevents native submit, returns unless the form is valid, and calls
    `DashboardPageViewModel.saveExpense()`, which calls `ExpensesService.add(sheet.id, expense)`
-   and resets the model while retaining date and sheet. The component resets form interaction state.
+   and resets the model while retaining date and sheet. The component resets form interaction state
+   and the `NgForm` submitted state, so the empty Amount field is pristine and shows no error.
 2. `add` never calls Google. It calls `OutboxService.add`, which builds a pending
    `OutboxRecord` (`attempts: 0`, the five expense fields, the current spreadsheet id), so
    **every** expense goes through the [write outbox](../architecture/write-outbox.md).[^expenses]

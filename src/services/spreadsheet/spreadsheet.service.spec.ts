@@ -63,7 +63,7 @@ describe('SpreadsheetService', () => {
     });
   });
 
-  describe('syncCategorySpendingReport()', () => {
+  describe('syncSpendingReports()', () => {
     const fileUrl = 'https://content-sheets.googleapis.com/v4/spreadsheets/' + SPREADSHEET_ID;
     const tag: gapi.client.sheets.DeveloperMetadata = {
       metadataKey: 'exp_spsh.report',
@@ -85,7 +85,14 @@ describe('SpreadsheetService', () => {
       { properties: { sheetId: 6, title: 'data_' } },
       { properties: { sheetId: 7, title: 'unrelated_data_name' } },
     ];
-    const rosterRows = ['Alex_Smith', "O'Brien Jr", 'hidden', 'chart'].map(stringValue => ({ values: [{ userEnteredValue: { stringValue } }] }));
+    const yearsReport: gapi.client.sheets.Sheet = {
+      properties: { sheetId: 8, title: 'Years overview', gridProperties: { rowCount: 40, columnCount: 10 } },
+      developerMetadata: [{ ...tag, metadataValue: 'years_spending_v1', location: { sheetId: 8 } }],
+    };
+    const yearsRosterColumn = { sheetId: 8, startColumnIndex: 5, endColumnIndex: 6 };
+    const rosterRows = ['Alex_Smith', "O'Brien Jr", 'hidden', 'chart'].map(stringValue => ({
+      values: [{ userEnteredValue: { stringValue } }],
+    }));
 
     function readMetadata() {
       return httpMock.expectOne(req => req.method === 'GET' && req.url === fileUrl && req.params.get('includeGridData') === 'false');
@@ -100,18 +107,42 @@ describe('SpreadsheetService', () => {
 
     it('inspects an unconfigured spreadsheet without creating a report', () => {
       const next = vi.fn();
-      service.syncCategorySpendingReport(SPREADSHEET_ID, false).subscribe(next);
+      service.syncSpendingReports(SPREADSHEET_ID, false).subscribe(next);
       readMetadata().flush({ sheets: personalTabs });
       expect(next).toHaveBeenCalledExactlyOnceWith('absent');
     });
 
+    it('inspects a spreadsheet with Overview but without Years overview as absent and refreshes Overview', () => {
+      const next = vi.fn();
+      service.syncSpendingReports(SPREADSHEET_ID, false).subscribe(next);
+      readMetadata().flush({ sheets: [report, ...personalTabs] });
+      const write = writeReport();
+      expect(write.request.body.requests).toEqual([{ updateCells: { range: rosterColumn, fields: 'userEnteredValue', rows: rosterRows } }]);
+      write.flush({});
+      expect(next).toHaveBeenCalledExactlyOnceWith('absent');
+    });
+
+    it('adds only the missing Years overview next to an existing Overview', () => {
+      const next = vi.fn();
+      service.syncSpendingReports(SPREADSHEET_ID, true).subscribe(next);
+      readMetadata().flush({ sheets: [report, ...personalTabs] });
+      const requests: gapi.client.sheets.Request[] = writeReport().request.body.requests;
+      expect(requests[0]).toEqual({ updateCells: { range: rosterColumn, fields: 'userEnteredValue', rows: rosterRows } });
+      expect(requests[1].addSheet?.properties).toMatchObject({ sheetId: 8, title: 'Years overview' });
+      expect(requests.filter(request => request.addSheet)).toHaveLength(1);
+    });
+
     it('creates one complete report in the requested file using the first available positive sheet ID', () => {
       const next = vi.fn();
-      service.syncCategorySpendingReport(SPREADSHEET_ID, true).subscribe(next);
+      service.syncSpendingReports(SPREADSHEET_ID, true).subscribe(next);
       service.setSpreadsheetId('different-file');
       readMetadata().flush({ sheets: personalTabs });
       const write = writeReport();
-      const requests: gapi.client.sheets.Request[] = write.request.body.requests;
+      const allRequests: gapi.client.sheets.Request[] = write.request.body.requests;
+      const requests = allRequests.slice(0, 9);
+      // Years overview takes the next free ID after the ID that Overview reserves in the same batch.
+      expect(allRequests[9].addSheet?.properties).toMatchObject({ sheetId: 8, title: 'Years overview' });
+      expect(allRequests.filter(request => request.addChart)).toHaveLength(2);
       expect(requests[0].addSheet?.properties).toMatchObject({
         sheetId: 3,
         title: 'Overview',
@@ -200,12 +231,15 @@ describe('SpreadsheetService', () => {
       for (const rowCount of [rosterRows.length - 1, rosterRows.length]) {
         const currentReport = { ...report, properties: { ...report.properties, gridProperties: { rowCount, columnCount: 10 } } };
         const next = vi.fn();
-        service.syncCategorySpendingReport(SPREADSHEET_ID, false).subscribe(next);
-        readMetadata().flush({ sheets: [currentReport, ...personalTabs] });
+        service.syncSpendingReports(SPREADSHEET_ID, false).subscribe(next);
+        readMetadata().flush({ sheets: [currentReport, yearsReport, ...personalTabs] });
         const write = writeReport();
         const update = { updateCells: { range: rosterColumn, fields: 'userEnteredValue', rows: rosterRows } };
+        const yearsUpdate = { updateCells: { range: yearsRosterColumn, fields: 'userEnteredValue', rows: rosterRows } };
         expect(write.request.body.requests).toEqual(
-          rowCount < rosterRows.length ? [{ appendDimension: { sheetId: 3, dimension: 'ROWS', length: 1 } }, update] : [update],
+          rowCount < rosterRows.length
+            ? [{ appendDimension: { sheetId: 3, dimension: 'ROWS', length: 1 } }, update, yearsUpdate]
+            : [update, yearsUpdate],
         );
         write.flush({});
         expect(next).toHaveBeenCalledExactlyOnceWith('ready');
@@ -214,6 +248,8 @@ describe('SpreadsheetService', () => {
 
     it.each<[string, gapi.client.sheets.Spreadsheet, string]>([
       ['occupied title', { sheets: [{ properties: { title: 'overVIEW' } }] }, 'title-conflict'],
+      ['occupied Years overview title', { sheets: [{ properties: { title: 'years OVERVIEW' } }] }, 'title-conflict'],
+      ['two Years overview markers', { sheets: [report, yearsReport, { ...yearsReport, properties: { sheetId: 9 } }] }, 'roster-conflict'],
       ['two markers', { sheets: [report, { ...report, properties: { sheetId: 9 } }] }, 'roster-conflict'],
       [
         'missing column D',
@@ -222,7 +258,7 @@ describe('SpreadsheetService', () => {
       ],
     ])('returns a conflict without writing for %s', (_name, metadata, outcome) => {
       const next = vi.fn();
-      service.syncCategorySpendingReport(SPREADSHEET_ID, true).subscribe(next);
+      service.syncSpendingReports(SPREADSHEET_ID, true).subscribe(next);
       readMetadata().flush(metadata);
       expect(next).toHaveBeenCalledExactlyOnceWith(outcome);
     });
@@ -230,18 +266,19 @@ describe('SpreadsheetService', () => {
     it.each([true, false])('reads fresh metadata after a lost write response (committed: %s)', committed => {
       const next = vi.fn();
       const error = vi.fn();
-      const attempt = service.syncCategorySpendingReport(SPREADSHEET_ID, true);
+      const attempt = service.syncSpendingReports(SPREADSHEET_ID, true);
       attempt.subscribe({ next, error });
       readMetadata().flush({ sheets: personalTabs });
       writeReport().error(new ProgressEvent('error'));
       expect(error).toHaveBeenCalledOnce();
       expect(next).not.toHaveBeenCalled();
       attempt.subscribe(next);
-      readMetadata().flush({ sheets: committed ? [...personalTabs, report] : personalTabs });
+      readMetadata().flush({ sheets: committed ? [...personalTabs, report, yearsReport] : personalTabs });
       const retry = writeReport();
       if (committed) {
         expect(retry.request.body.requests).toEqual([
           { updateCells: { range: rosterColumn, fields: 'userEnteredValue', rows: rosterRows } },
+          { updateCells: { range: yearsRosterColumn, fields: 'userEnteredValue', rows: rosterRows } },
         ]);
       } else {
         expect(retry.request.body.requests[0].addSheet.properties.title).toBe('Overview');
@@ -253,7 +290,7 @@ describe('SpreadsheetService', () => {
     it('reports a conflict on retry when another editor has claimed the title', () => {
       const next = vi.fn();
       const error = vi.fn();
-      const attempt = service.syncCategorySpendingReport(SPREADSHEET_ID, true);
+      const attempt = service.syncSpendingReports(SPREADSHEET_ID, true);
       attempt.subscribe({ error });
       readMetadata().flush({});
       writeReport().flush('Title already exists', { status: 400, statusText: 'Bad Request' });

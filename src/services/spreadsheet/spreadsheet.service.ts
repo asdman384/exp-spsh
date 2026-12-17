@@ -8,7 +8,7 @@ import { Observable, map, of, switchMap } from 'rxjs';
 import { CATEGORIES_SHEET_TITLE } from 'src/constants';
 import { Category, Expense } from 'src/shared/models';
 
-import { categorySpendingReportUpdate, ReportOutcome } from './category-spending-report';
+import { ReportOutcome, spendingReportsUpdate } from './spending-reports';
 import {
   EXPENSE_COLUMN_COUNT,
   EXPENSE_COLUMN_INDEX,
@@ -126,10 +126,10 @@ export class SpreadsheetService {
     });
   }
 
-  syncCategorySpendingReport(spreadsheetId: string, createIfMissing: boolean): Observable<ReportOutcome> {
+  syncSpendingReports(spreadsheetId: string, createIfMissing: boolean): Observable<ReportOutcome> {
     return this.getSpreadsheet(spreadsheetId).pipe(
       switchMap(spreadsheet => {
-        const { outcome, requests } = categorySpendingReportUpdate(spreadsheet, createIfMissing);
+        const { outcome, requests } = spendingReportsUpdate(spreadsheet, createIfMissing);
         if (!requests.length) return of(outcome);
         return this.http
           .post<gapi.client.sheets.BatchUpdateSpreadsheetResponse>(

@@ -14,8 +14,11 @@ sources:
     resource: ../../src/services/spreadsheet/expense-row.ts
     title: Expense row mapping
   - id: report
-    resource: ../../src/services/spreadsheet/category-spending-report.ts
-    title: Category spending report request builder
+    resource: ../../src/services/spreadsheet/report-sheet.ts
+    title: Report tab discovery and roster
+  - id: reports
+    resource: ../../src/services/spreadsheet/spending-reports.ts
+    title: Spending reports batch (Overview and Years overview)
   - id: spec
     resource: https://developers.google.com/sheets/api/reference/rest
     title: Google Sheets API v4 reference
@@ -40,7 +43,7 @@ from `https://content-sheets.googleapis.com/v4/spreadsheets/<spreadsheetId>`.[^s
 |---|---|---|---|
 | `createSpreadsheet()` | POST | `https://sheets.googleapis.com/v4/spreadsheets` | `{ properties: { title: 'Expenses' } }`; returns a typed Spreadsheet with `spreadsheetId`; no automatic retry |
 | `getSpreadsheet(id)` | GET | `/v4/spreadsheets/{id}` | `includeGridData: false` |
-| `syncCategorySpendingReport(id, createIfMissing)` | GET, then POST if needed | `/v4/spreadsheets/{id}` and `/v4/spreadsheets/{id}:batchUpdate` | Uses fresh metadata and the same explicit ID for each attempt. |
+| `syncSpendingReports(id, createIfMissing)` | GET, then POST if needed | `/v4/spreadsheets/{id}` and `/v4/spreadsheets/{id}:batchUpdate` | Syncs `Overview` and `Years overview` in one batch. Uses fresh metadata and the same explicit ID for each attempt. |
 | `getAllCategories()` | GET | `/values/categories!A:B` | `valueRenderOption: UNFORMATTED_VALUE` |
 | `addCategory({name,id})` | POST | `/values/categories!A1:B1:append` | `insertDataOption: INSERT_ROWS`, `valueInputOption: RAW` |
 | `updateCategories(list)` | PUT | `/values/categories!A1:B{n}` | `valueInputOption: RAW`; rewrites the range |
@@ -59,16 +62,20 @@ read (`loadExpenses`) uses [gviz](gviz-query.md), not this API. Validation detai
 # Report creation and refresh
 
 Discovery uses sheet properties and sheet-level developer metadata.
-A sheet-level `DOCUMENT` tag with key `exp_spsh.report` and value `category_spending_v1`
-identifies the report. Setup uses column D on that sheet for the user list.
+A sheet-level `DOCUMENT` tag with key `exp_spsh.report` identifies each report. The value
+`category_spending_v1` marks `Overview`, which keeps its user list in column D. The value
+`years_spending_v1` marks `Years overview`, which keeps its user list in column F.
 An occupied report title, ambiguous ownership or an invalid report grid returns
-a conflict without a write. Inspection returns `absent` for an available report title.[^report]
+a conflict, and then the batch writes to neither report. Inspection returns `absent` when a
+report title is available. The combined outcome is the first of `roster-conflict`,
+`title-conflict`, `absent` and `ready` that a report has.[^report][^reports]
 
-An explicit Add selects an unused positive tab ID and sends one atomic batch. It adds the
-grid, tag, selectors, formulas, formats and roster, hides the helper columns,
-and adds one line chart. To retain the point style and left-axis title on the initially
-empty chart, the batch supplies a numeric amount during chart creation and restores its
-formula before commit. A refresh uses `updateCells.range` on column D
+An explicit Add selects an unused positive tab ID for each missing report and sends one atomic
+batch. `Years overview` does not use the ID that `Overview` takes in the same batch. For each
+report the batch adds the grid, tag, selectors, formulas, formats and roster, hides the helper
+columns, and adds one line chart. To retain the point style and left-axis title on the initially
+empty chart, the batch supplies numeric amounts during chart creation and restores their
+formulas before commit. A refresh uses `updateCells.range` on the user list column
 with the field mask `userEnteredValue`. This clears old names below the current list.
 When the grid needs more rows, the same batch appends them with `appendDimension`. A lost
 response propagates to Setup. Retry repeats discovery and refreshes a report that Google
@@ -82,4 +89,5 @@ toast via `reportFailure`, the outbox classifies with `classifyWriteError`
 
 [^svc]: SpreadsheetService
 [^row]: Expense row mapping
-[^report]: Category spending report request builder
+[^report]: Report tab discovery and roster
+[^reports]: Spending reports batch (Overview and Years overview)

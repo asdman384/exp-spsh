@@ -5,7 +5,7 @@ import { Observable, Subject, of, throwError } from 'rxjs';
 import { AppActions, categoriesSelector, reducers } from 'src/@state';
 import { ROUTE } from 'src/constants';
 import { AbstractSecurityService, PickerService, SpreadsheetService } from 'src/services';
-import type { ReportOutcome } from 'src/services/spreadsheet/category-spending-report';
+import type { ReportOutcome } from 'src/services/spreadsheet/spending-reports';
 import { EXPENSE_COLUMN_COUNT } from 'src/services/spreadsheet/expense-row';
 import { Category } from 'src/shared/models';
 import { SettingsPageContainer } from './setup-page.container';
@@ -37,7 +37,7 @@ describe('SettingsPageContainer spreadsheet setup', () => {
     createSpreadsheet: vi.fn<() => Observable<gapi.client.sheets.Spreadsheet>>(),
     setSpreadsheetId: vi.fn(),
     getSpreadsheet: vi.fn<(id: string) => Observable<gapi.client.sheets.Spreadsheet>>(),
-    syncCategorySpendingReport: vi.fn<(id: string, createIfMissing: boolean) => Observable<ReportOutcome>>(),
+    syncSpendingReports: vi.fn<(id: string, createIfMissing: boolean) => Observable<ReportOutcome>>(),
     addSheet: vi.fn<(title: string, count: number) => Observable<gapi.client.sheets.SheetProperties>>(),
     setCategoriesSheetFormats: vi.fn<(id: number) => Observable<gapi.client.sheets.BatchUpdateSpreadsheetResponse>>(),
     setDataSheetFormats: vi.fn<(id: number) => Observable<gapi.client.sheets.BatchUpdateSpreadsheetResponse>>(),
@@ -54,7 +54,7 @@ describe('SettingsPageContainer spreadsheet setup', () => {
     picker.pickSpreadsheet.mockReturnValue(of('file-1'));
     service.createSpreadsheet.mockReturnValue(of({ spreadsheetId: 'file-1' }));
     service.getSpreadsheet.mockReturnValue(of(metadata));
-    service.syncCategorySpendingReport.mockReturnValue(of('absent'));
+    service.syncSpendingReports.mockReturnValue(of('absent'));
     service.addSheet.mockImplementation(title => of({ title, sheetId: title === 'categories' ? 11 : 12 }));
     service.setCategoriesSheetFormats.mockReturnValue(of({}));
     service.setDataSheetFormats.mockReturnValue(of({}));
@@ -487,12 +487,12 @@ describe('SettingsPageContainer spreadsheet setup', () => {
     const inspection = new Subject<ReportOutcome>();
     service.getSpreadsheet.mockReturnValue(of({ sheets: [] }));
     service.setDataSheetFormats.mockReturnValue(format);
-    service.syncCategorySpendingReport.mockReturnValueOnce(inspection);
+    service.syncSpendingReports.mockReturnValueOnce(inspection);
     component.createNewSpreadsheet();
-    expect(service.syncCategorySpendingReport).not.toHaveBeenCalled();
+    expect(service.syncSpendingReports).not.toHaveBeenCalled();
     format.next({});
     format.complete();
-    expect(service.syncCategorySpendingReport).toHaveBeenCalledExactlyOnceWith('file-1', false);
+    expect(service.syncSpendingReports).toHaveBeenCalledExactlyOnceWith('file-1', false);
     expect(service.getAllCategories).not.toHaveBeenCalled();
     inspection.next('absent');
     inspection.complete();
@@ -505,7 +505,7 @@ describe('SettingsPageContainer spreadsheet setup', () => {
     expect(button('Add Overview').type).toBe('button');
     button('Finish').click();
     expect(router.navigate).toHaveBeenCalledOnce();
-    expect(service.syncCategorySpendingReport).toHaveBeenCalledOnce();
+    expect(service.syncSpendingReports).toHaveBeenCalledOnce();
   });
 
   it.each(['existing', 'save', 'skip'])('offers Add after the %s category path and guards pending report requests', path => {
@@ -515,7 +515,7 @@ describe('SettingsPageContainer spreadsheet setup', () => {
     if (path === 'skip') component.skipCategories();
     fixture.detectChanges();
     const request = new Subject<ReportOutcome>();
-    service.syncCategorySpendingReport.mockReturnValueOnce(request);
+    service.syncSpendingReports.mockReturnValueOnce(request);
     button('Add Overview').click();
     expect(text()).toContain('Checking Overview');
     expect(button('Finish').disabled).toBe(true);
@@ -525,7 +525,7 @@ describe('SettingsPageContainer spreadsheet setup', () => {
     component.finishSetup();
     component.chooseExisting();
     component.createNewSpreadsheet();
-    expect(service.syncCategorySpendingReport.mock.calls).toEqual([
+    expect(service.syncSpendingReports.mock.calls).toEqual([
       ['file-1', false],
       ['file-1', true],
     ]);
@@ -540,10 +540,10 @@ describe('SettingsPageContainer spreadsheet setup', () => {
   });
 
   it.each([
-    ['title-conflict', 'A tab named Overview already exists.'],
-    ['roster-conflict', 'Setup could not identify the report’s people list.'],
+    ['title-conflict', 'A tab named Overview or Years overview already exists.'],
+    ['roster-conflict', 'Setup could not identify a report’s people list.'],
   ] as const)('shows the %s message and repeats discovery on Retry report', (outcome, message) => {
-    service.syncCategorySpendingReport.mockReturnValueOnce(of(outcome));
+    service.syncSpendingReports.mockReturnValueOnce(of(outcome));
     choose();
     component.skipCategories();
     fixture.detectChanges();
@@ -552,14 +552,14 @@ describe('SettingsPageContainer spreadsheet setup', () => {
     button('Retry report').click();
     fixture.detectChanges();
     expect(button('Add Overview')).toBeDefined();
-    expect(service.syncCategorySpendingReport.mock.calls).toEqual([
+    expect(service.syncSpendingReports.mock.calls).toEqual([
       ['file-1', false],
       ['file-1', false],
     ]);
   });
 
   it('allows category completion and Finish after failed report discovery', () => {
-    service.syncCategorySpendingReport.mockReturnValueOnce(throwError(() => new Error('metadata')));
+    service.syncSpendingReports.mockReturnValueOnce(throwError(() => new Error('metadata')));
     choose();
     component.saveCategories();
     expect(text()).toContain('Could not update Overview.');
@@ -571,19 +571,19 @@ describe('SettingsPageContainer spreadsheet setup', () => {
   it('preserves Add intent across a lost response and Picker cancellation, then inspects a new file', () => {
     saved = [{ name: 'Food', id: 0 }];
     choose();
-    service.syncCategorySpendingReport.mockReturnValueOnce(throwError(() => new Error('lost response')));
+    service.syncSpendingReports.mockReturnValueOnce(throwError(() => new Error('lost response')));
     button('Add Overview').click();
     picker.pickSpreadsheet.mockReturnValueOnce(of(undefined));
     choose();
     expect(text()).toContain('Could not update Overview.');
-    service.syncCategorySpendingReport.mockReturnValueOnce(of('ready'));
+    service.syncSpendingReports.mockReturnValueOnce(of('ready'));
     button('Retry report').click();
     expect(text()).toContain('Overview is ready.');
     picker.pickSpreadsheet.mockReturnValueOnce(of('file-2'));
     choose();
     expect(button('Add Overview')).toBeDefined();
     expect(text()).not.toContain('Overview is ready.');
-    expect(service.syncCategorySpendingReport.mock.calls).toEqual([
+    expect(service.syncSpendingReports.mock.calls).toEqual([
       ['file-1', false],
       ['file-1', true],
       ['file-1', true],

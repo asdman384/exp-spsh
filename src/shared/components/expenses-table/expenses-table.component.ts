@@ -13,6 +13,8 @@ import { DATE_FORMAT, DATE_TIME_FORMAT } from 'src/constants';
 import { Expense, ExpenseTableRow } from 'src/shared/models';
 
 const DEFAULT_COLS: Array<keyof Expense> = ['date', 'category', 'amount', 'comment', 'isInDebt'];
+/** Always shown, also with no rows, so the header stays while a day loads. */
+const FIXED_COLS: ReadonlySet<keyof Expense> = new Set(['category', 'amount']);
 const SUMMARY_COLS = ['category', 'amount', 'share', 'delta'] as const;
 const DELETE_THRESHOLD = 100;
 
@@ -64,7 +66,7 @@ export class ExpensesTableComponent {
   protected readonly columns = computed(() => {
     const cols = this.summaryMode()
       ? SUMMARY_COLS
-      : DEFAULT_COLS.filter(field => this.hasData(this.dataSource(), field) && !this.isColHidden(field));
+      : DEFAULT_COLS.filter(field => (FIXED_COLS.has(field) || this.hasData(this.dataSource(), field)) && !this.isColHidden(field));
     return this.selectable() ? ['select', ...cols] : cols;
   });
 

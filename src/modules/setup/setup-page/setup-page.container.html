@@ -28,7 +28,10 @@
     @if (stage() === 'ready' && !loading()) {
       <p>Your spreadsheet is ready. Select Finish to continue.</p>
       @if (report() === 'absent') {
-        <p id="overview-description">Overview shows spending by person and category for the previous 12 months and the current month.</p>
+        <p id="overview-description">
+          Overview shows spending by person and category for the previous 12 months and the current month. Years overview shows monthly
+          spending by person for the current year and the two previous years.
+        </p>
       } @else if (report() === 'ready') {
         <p>Overview is ready.</p>
       }
