@@ -106,7 +106,8 @@ export class DashboardPageContainer {
     inject(Store).dispatch(AppActions.setTitle({ title: 'Dashboard', icon: 'dashboard' }));
     registerDashboardDevHooks({
       currentDate: () => this.expenseModel().date,
-      shiftDate: days => this.shiftDate(days, this.dateOverlay()?.nativeElement),
+      // shiftDate subtracts its argument; the hooks use a positive value to go forward.
+      shiftDate: days => this.shiftDate(-days, this.dateOverlay()?.nativeElement),
       selectDate: date => this.onDateChange(date),
     });
   }
@@ -163,13 +164,13 @@ export class DashboardPageContainer {
   }
 
   protected onDateSwipe(direction: 'left' | 'right', overlay: HTMLElement): void {
-    this.shiftDate(direction === 'left' ? -1 : 1, overlay);
+    this.shiftDate(direction === 'left' ? 1 : -1, overlay);
   }
 
   private shiftDate(days: number, overlay: HTMLElement | undefined): void {
     if (days === 0) return;
     const date = new Date(this.expenseModel().date);
-    date.setDate(date.getDate() + days);
+    date.setDate(date.getDate() - days);
     this.onDateChange(date);
     if (!overlay) return;
     overlay.getAnimations().forEach(animation => animation.cancel());
